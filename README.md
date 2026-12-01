@@ -1,33 +1,58 @@
-# 卡卡工坊 Kaka Studio · AI 视频业务门户
+# Kaka Studio · 卡卡工坊
 
-依据“转换工作区文档”聊天及其中的《AI 本地化视频生成方案技术文档》实现。
+主仓库：`git@github.com:ClemonHao/KakaStudio.git`
 
-## 本地运行
+项目分为三个部分：
 
-在此目录运行 `python3 -m http.server 4173 --directory dist`，访问 http://localhost:4173。
-无需安装依赖或构建。
+| 部分 | 路径 | 职责 |
+| --- | --- | --- |
+| 卡卡工坊前端 | frontend/ | 创作工作台和管理页面、浏览器状态与 API 调用 |
+| 卡卡工坊后端 | backend/ | 账号、权限、工程/项目、业务任务草稿、通知和审计 |
+| GPU 管理 | backend/gpu-manager/ | 独立 Git submodule；GPU 监测、Agent、发现、队列执行和 4175 控制台 |
 
-## 已实现
+GPU 仓库为 `git@github.com:ClemonHao/KakaStusioGPUManager.git`，仓库拼写按实际地址保留。主仓库通过 gitlink 锁定 GPU 提交，不复制其实现代码。
 
-- 响应式工作台、项目搜索及状态筛选、新建项目。
-- 项目需求与分镜编辑、时长校验、版本保存与变更追溯。
-- 候选对比示意、审核通过、按镜头及时间区间退回返工。
-- 生成参数登记、演示任务队列、制作清单 JSON 导出。
-- IndexedDB 本地素材上传与原文件下载，素材授权说明登记。
-- 成片记录、角色权限及生成配置展示。
+## 获取与运行
 
-## 数据与集成边界
+```sh
+git clone --recurse-submodules git@github.com:ClemonHao/KakaStudio.git
+cd KakaStudio
+# 已克隆的项目初始化子模块：
+git submodule update --init --recursive
+cd backend
+python3 -m venv .venv
+# Windows 使用 .venv/Scripts/python.exe
+.venv/bin/python -m pip install -r requirements.txt
+```
 
-这是独立的 Web 前端，项目记录保存在 localStorage，上传文件保存在 IndexedDB。浏览器数据清理会删除这些记录，不支持跨设备同步。预置项目、任务、候选画面和成片记录都是明确标示的演示数据。候选画面为代码生成的 SVG 示意图，没有真实视频。
+业务工作台启动 `backend/scripts/run-backend.sh`（4173），管理员入口 `backend/scripts/run-admin.sh`（4174），从各自目录定位文件运行。Windows 可在 backend 目录使用 `.venv\Scripts\python.exe -m uvicorn backend.main:app --host 0.0.0.0 --port 4173`；管理员入口设置 KAKA_SURFACE=admin 并选择 4174。
 
-真实部署仍需后端接入身份认证、角色授权、任务 API、ComfyUI 网关、受控存储与下载、服务端审计。不得将浏览器演示角色作为生产权限控制，不应直接暴露内网 ComfyUI。未集成云端 LLM、视频推理或真实剪辑。
+GPU 一键启动在主仓库 backend 目录运行 `python3 start_console.py` 或 `python3 start_agent.py`，Windows 使用 `py -3.12`。GPU 模块本身也提供对应入口。首次需要 Python 3.12+，其余环境检查和依赖准备由启动器完成。Agent 的外部配对配置不能省略。
 
-已有任务配置不被新需求覆盖，变更记录保留需求快照并将下游结果标记为需要重新审核。真实成片需后端保存项目—剧本—分镜—任务—候选—完整视频—成片关联及精确的时间映射。
+当前仍按同源方式部署：业务后端从 frontend/dist 提供静态页面并处理 /api；GPU 4175 使用子模块 web/，不会读取业务前端中的 GPU 页面。更换静态目录可设置 KAKA_FRONTEND_ROOT（指向 dist），GPU 模块目录可设置 KAKA_GPU_MODULE_ROOT。不需要靠复制代码来共享模块。
 
-## 2026-11-27 内容更新
+## 独立更新 GPU
 
-网站使用根据用户卡卡参考图生成的透明 PNG Logo（内置 image_gen），同时用于首页和 favicon。生成提示见 dist/assets/kaka-logo-prompt.txt。
+```sh
+# 在 GPU 仓库提交并推送实现改动后，主仓库显式更新锁定版本：
+git -C backend/gpu-manager fetch origin
+git -C backend/gpu-manager checkout <reviewed-gpu-commit>
+git add backend/gpu-manager
+git commit -m "Update GPU manager version"
+```
 
-首月四集内容来自用户上传的《首月四集纯剧本（含角色卡与形象）》：01、03、05、11。content.js 保留完整原文及 45 秒版说明，六位角色立绘直接从文档提取。每集按 45 秒版整理为 5 个建议镜头，镜头时长、受众、渠道、进度与制作状态为演示设定。原文与建议分镜分别展示。
+切换主仓库版本后执行 `git submodule update --init --recursive`；不自动追踪远程最新版本。子模块有未提交变更时先保存，避免更新时丢失工作。必须先推送 GPU 提交，再推送引用它的主仓库提交，否则其他电脑无法初始化。
 
-浏览器首次加载新版会迁移预置演示项目，替换原四个示例项目，保留用户自行创建的项目及本地上传文件。
+## 数据与验证
+
+业务账号、项目和会话：backend/.local/。GPU 节点身份、任务和结果：backend/.runtime/；外部配置：backend/config/。私有角色素材保留在 backend/backend/private-assets/，不纳入版本库，部署时另行复制。机器密钥、凭证、数据库和虚拟环境不提交 Git。升级子模块不移动或覆盖这些数据。
+
+```sh
+cd backend
+.venv/bin/python -m unittest discover -s tests -q
+.venv/bin/python -m pytest gpu-manager/tests -q
+cd ../frontend
+node --test tests/*.test.cjs
+```
+
+详见 [后端说明](backend/README.md)、[前端说明](frontend/README.md)、[GPU 说明](backend/gpu-manager/README.md)、[迁移记录](docs/REPOSITORY_LAYOUT.md)。

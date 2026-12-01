@@ -1,0 +1,9 @@
+Mode: built-in imagegen
+
+Use case: logo-brand.
+Asset type: official Kaka Studio / 卡卡工坊 brand symbol, standalone transparent PNG.
+Input images: Image 1 is a STYLE reference sheet only: learn the economy of black animal outline marks, do not copy any individual mark, checkerboard, layout or watermark. Image 2 is the existing KAKA capybara mascot IDENTITY reference.
+Primary request: design one exceptionally simple, polished black-and-white line logo of Kaka the capybara. Preserve the distinctive small rounded ears, broad blunt rectangular-rounded muzzle, tiny nose and relaxed half-closed eye. A calm confident recognizable capybara, head and a hint of neck in right-facing three-quarter profile. Prioritize the head silhouette and relaxed eye; reduce all fur to a smooth contour. About 5–7 deliberate flowing strokes, consistent bold rounded line weight, generous negative space, a few solid black eye/nose accents. Compact balanced memorable silhouette, clear at 32 pixels, professional restrained creative studio identity.
+Composition: exactly ONE centered standalone symbol filling about 75 percent of a square canvas, comfortable clear padding, no presentation board.
+Palette: pure black ink only over a genuinely transparent background; open unfilled interiors so it works on white. Crisp vector-like edges.
+Constraints: not a bear, not a beaver, no teeth, no whiskers, no fur texture, no shading, no gradients, no color, no 3D, no fine decorative lines, no extra animals, no camera or clapperboard, no enclosing circle, no text, no watermark, no checkerboard baked into image. No mockup.

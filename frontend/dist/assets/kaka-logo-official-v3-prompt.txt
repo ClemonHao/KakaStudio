@@ -1,0 +1,10 @@
+Mode: built-in imagegen
+
+Use case: logo-brand.
+Asset: revised official Kaka Studio black line capybara logo, transparent PNG.
+Image 1: the FIRST official outline logo, the edit target and primary design basis. Image 2: original colored Kaka mascot, identity/anatomy/expression reference only.
+Return to image 1, not the rejected head-only round pig-like variant. Retain its bust composition, black outline treatment, direction and calm personality. Show MORE UPPER BODY: substantial neck, shoulder and upper chest, lower third of emblem devoted to the bust, clean open contour endings. Head occupies about upper two-thirds.
+Focus refinements on HEAD and EYE. Make unmistakable adult CAPYBARA anatomy: small low rounded ears relative to head, a long gently sloping forehead, high-set eye, substantial broad elongated blunt rectangular-rounded muzzle blending naturally into the head, heavy lower cheek and chin. Three-quarter view facing right so the broad front plane of muzzle reads as a capybara, NOT a protruding cylindrical pig snout. No separate circular snout disk. Tiny restrained nostril marks, no cartoon pig nose or smiling Peppa profile.
+Eye: one small naturally relaxed half-lidded eye, short clean upper eyelid with tiny dark lower crescent tucked underneath, calm and knowing rather than angry, no floating eyebrow, no oversized solid eye or perfectly flat faceless dash.
+Use smooth economical black monoline contours, visually consistent stroke width, rounded caps and flowing arcs, with just enough anatomical shaping. Mouth: minimal subtle curve and short central lip line based on original Kaka. About 7–10 clean purposeful marks total, no detailed fur, no wrinkles, no shading. Elegant mature logo, strong recognizable silhouette at small size, no childlike pig styling.
+Exactly ONE centered complete head-and-upper-body symbol, generous transparent padding around all edges, not clipped. Pure BLACK ink lines on genuinely TRANSPARENT background and transparent open interiors. No colors, gray fills, gradients, background, checkerboard, text, border, badge, accessories, construction guides or mockup.

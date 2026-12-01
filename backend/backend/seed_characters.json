@@ -1,0 +1,74 @@
+[
+  {
+    "name": "乐乐",
+    "key": "lele",
+    "species": "白鲸",
+    "identity": "过气顶流，现在是经纪人兼老爸，正打下半场，收入靠女儿",
+    "tags": "老头乐、护食、嘴硬",
+    "personality": "什么都看得明白，嘴上不承认；不卖惨，只自嘲",
+    "quote": "「先吃饭，其他免谈」「以前是我上台，现在是我安排谁上台」",
+    "visual": "小眼睛、下垂嘴线、圆头顶带肉垫、短喙、白色偏旧带淡黄；额头有褶，尾鳍厚实",
+    "relationship": "冰冰的老爸；泡泡的隔壁前辈；全员默认的主心骨",
+    "image": "assets/characters/lele.png"
+  },
+  {
+    "name": "露比",
+    "key": "ruby",
+    "species": "海狮",
+    "identity": "健身教练，全队的“185 黑皮体育生”",
+    "tags": "185 黑皮体育生、大茄子",
+    "personality": "自恋又玻璃心，最怕被说胖；开会时爱站中间",
+    "quote": "「我这叫壮，不叫胖」「谁还没练腿」",
+    "visual": "深黑褐色光滑皮肤、大圆头、宽吻、长胡须、小耳朵、宽肩厚背、站姿很挺",
+    "relationship": "和莎莎常拌嘴；员工大会的天然主持人",
+    "image": "assets/characters/ruby.png"
+  },
+  {
+    "name": "冰冰",
+    "key": "bingbing",
+    "species": "白鲸",
+    "identity": "门面，练习生出身",
+    "tags": "公主、最美白鲸、傲娇",
+    "personality": "要求高，座次和站位都要对；怕被说靠家世",
+    "quote": "「我是公主，但我能打」",
+    "visual": "干净的冷白色，不带黄；头顶圆润、短喙、小黑眼睛、宽胸鳍、姿态收着",
+    "relationship": "乐乐的女儿；和乐乐同框时一冷一暖",
+    "image": "assets/characters/bingbing.png"
+  },
+  {
+    "name": "泡泡",
+    "key": "paopao",
+    "species": "宽吻海豚",
+    "identity": "隔壁队队长，嘴甜，送礼狂",
+    "tags": "恋爱脑、会来事、隔壁的",
+    "personality": "闯祸快、道歉更快；所有情绪都写在脸上",
+    "quote": "「一桶鱼，换见一面」",
+    "visual": "灰蓝光滑身体、长吻、圆额头、背鳍与水平尾鳍；眼睛圆，表情活泼，爱蹦跶",
+    "relationship": "暗恋莎莎；乐乐的隔壁邻居，练跳水的水声常被误会成掌声",
+    "image": "assets/characters/paopao.png"
+  },
+  {
+    "name": "莎莎",
+    "key": "shasha",
+    "species": "宽吻海豚",
+    "identity": "队内最清醒的人，学霸",
+    "tags": "减肥、学霸、在意泡泡看法",
+    "personality": "冷静、讲证据，包袱重；嘴硬，心软",
+    "quote": "「我算错过一次，就一次」",
+    "visual": "浅灰蓝光滑皮肤、圆润额头、柔和短吻、眼神清亮；姿态端正，爱抱记录板",
+    "relationship": "泡泡的暗恋对象；员工大会的记录员",
+    "image": "assets/characters/shasha.png"
+  },
+  {
+    "name": "卡卡",
+    "key": "kaka",
+    "species": "水豚（卡皮巴拉）",
+    "identity": "躺平哲学家，全队树洞",
+    "tags": "情绪稳定、萌宠区",
+    "personality": "慢、轻、不抢话；一开口就是总结",
+    "quote": "「急也没用」",
+    "visual": "桶状圆胖身体、红棕粗毛、大头短颈、小圆耳、钝吻、无尾、短腿带蹼；眼睛半眯",
+    "relationship": "谁都愿意跟它待着",
+    "image": "assets/characters/kaka.png"
+  }
+]

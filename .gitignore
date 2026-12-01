@@ -1,0 +1,13 @@
+# Runtime state and machine-local dependencies
+.local/
+.runtime/
+.venv
+.pytest_cache/
+__pycache__/
+*.pyc
+*.egg-info/
+.DS_Store
+.env
+backend/config/local.yaml
+backend/config/agent.local.yaml
+backend/backend/private-assets/

@@ -1,0 +1,9 @@
+Mode: built-in imagegen
+
+Use case: logo-brand.
+Asset type: refined official Kaka Studio capybara logo, transparent PNG.
+Input image: current Kaka line-logo, identity reference and edit target.
+Redesign this capybara mark with the exceptional geometric economy and circular-arc construction associated with the classic Twitter bird icon, while representing Kaka the capybara with a wholly capybara-specific silhouette. The user specifically wants UNIFORM-WIDTH LINES and CIRCULAR ARCS. This is a monoline outline symbol, not a filled silhouette.
+Keep small round ears, elongated broad blunt capybara muzzle, one relaxed half-closed eye, a tiny nostril, calm confident expression, facing right. Simplify to HEAD ONLY with a short rounded neck termination; remove broad shoulders and excess body contours.
+Construct every contour from smooth tangent circular arcs, no jagged corners, no tapered brush ends. Every stroke exactly the SAME visual weight, including ears, outline, eye, nostril and mouth. Rounded caps and rounded joins. About 6 deliberate clean strokes; use a short horizontal rounded dash for the sleepy eye, a tiny round-ended dash for nostril, one economical curved smile. No large solid black eye, no variable-width calligraphy. Optical balance and generous open negative space. Strong small-size legibility, instantly identifiable capybara, polished professional icon, no technical construction circles shown.
+One large centered symbol in a square canvas, around 75% canvas width. Pure opaque BLACK strokes only on genuine TRANSPARENT background, open transparent interior. No white background baked in, no gray, no blue, no gradients, no shading, no texture, no extra objects, no border or badge, no text, no watermark, no checkerboard pattern. No presentation mockup.

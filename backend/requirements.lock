@@ -1,0 +1,2 @@
+# GPU dependency pins are owned by the independently versioned submodule.
+-r gpu-manager/requirements.lock
