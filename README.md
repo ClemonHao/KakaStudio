@@ -45,7 +45,7 @@ git commit -m "Update GPU manager version"
 
 ## 数据与验证
 
-业务账号、项目和会话：backend/.local/。GPU 节点身份、任务和结果：backend/.runtime/；外部配置：backend/config/。私有角色素材保留在 backend/backend/private-assets/，不纳入版本库，部署时另行复制。机器密钥、凭证、数据库和虚拟环境不提交 Git。升级子模块不移动或覆盖这些数据。
+业务账号、项目和会话：backend/.local/。GPU 节点身份、任务和结果：backend/.runtime/；外部配置：backend/config/。六张预置角色图片纳入版本库，位于 backend/backend/private-assets/characters/，部署时随 Git 同步；图片仍通过后端鉴权提供，不复制到公开静态目录。其他私有素材默认忽略。机器密钥、凭证、数据库和虚拟环境不提交 Git。升级子模块不移动或覆盖这些数据。
 
 ```sh
 cd backend

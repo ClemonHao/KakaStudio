@@ -10,4 +10,12 @@ __pycache__/
 .env
 backend/config/local.yaml
 backend/config/agent.local.yaml
-backend/backend/private-assets/
+backend/backend/private-assets/*
+!backend/backend/private-assets/characters/
+backend/backend/private-assets/characters/*
+!backend/backend/private-assets/characters/lele.png
+!backend/backend/private-assets/characters/ruby.png
+!backend/backend/private-assets/characters/bingbing.png
+!backend/backend/private-assets/characters/paopao.png
+!backend/backend/private-assets/characters/shasha.png
+!backend/backend/private-assets/characters/kaka.png
