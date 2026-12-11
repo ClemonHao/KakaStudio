@@ -42,11 +42,12 @@ class DirectStartTest(unittest.TestCase):
                     for child in children[1:]:
                         child.poll.return_value = None
                     args = ['run-surfaces.py', '--services', ','.join(selection)]
-                    with patch.object(runner, 'check_ports') as ports, patch.object(runner, 'check_gpu_assets') as gpu_check, patch.object(runner.subprocess, 'Popen', side_effect=children) as spawn, patch.object(runner.sys, 'argv', args):
+                    with patch.object(runner, 'check_ports') as ports, patch.object(runner, 'check_gpu_assets') as gpu_check, patch.object(runner, 'prepare_gpu_config') as prepare, patch.object(runner.subprocess, 'Popen', side_effect=children) as spawn, patch.object(runner.sys, 'argv', args):
                         self.assertEqual(runner.main(), 1)  # Simulated process exit exercises cleanup.
                     self.assertEqual([port for _, port in ports.call_args.args[0]], [int(port) for port in selection])
                     self.assertEqual([call.kwargs['env']['KAKA_SURFACE'] for call in spawn.call_args_list], [runner.SURFACES[item] for item in selection])
                     self.assertEqual(gpu_check.call_count, int('4175' in selection))
+                    self.assertEqual(prepare.call_count, int('4175' in selection))
                     for child in children[1:]:
                         child.terminate.assert_called_once()
                     for call in spawn.call_args_list:
@@ -70,6 +71,41 @@ class DirectStartTest(unittest.TestCase):
                 ports.assert_called_with([('0.0.0.0', 4173)])
             spawn.assert_not_called()
             gpu_check.assert_not_called()
+
+    def test_missing_gpu_config_is_initialized_only_on_real_start_without_overwriting(self):
+        import importlib.util
+        from unittest.mock import patch
+        import yaml
+        spec = importlib.util.spec_from_file_location('initializing_runner', ROOT/'backend/scripts/run-surfaces.py')
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        with tempfile.TemporaryDirectory() as directory:
+            backend = Path(directory)
+            config = backend/'config/local.yaml'
+            token = backend/'.runtime/secrets/api_token'
+            env = {'KAKA_GPU_CONFIG':str(config), 'KAKA_GPU_MODULE_ROOT':str(ROOT/'backend/gpu-manager')}
+            with patch.object(runner, 'BACKEND', backend), patch.dict(os.environ, env), patch.object(runner, 'check_ports'), patch.object(runner.sys, 'argv', ['run-surfaces.py', '--services', '4175', '--check']):
+                self.assertEqual(runner.main(), 0)
+                self.assertFalse(config.exists())
+                self.assertFalse(token.exists())
+                runner.prepare_gpu_config()
+                initial_config, initial_token = config.read_bytes(), token.read_bytes()
+                values = yaml.safe_load(initial_config)
+                self.assertEqual(values['gpus'], [])
+                self.assertFalse(values['mock_api_enabled'])
+                self.assertEqual(values['clients'][0]['token_file'], str(token.resolve()))
+                self.assertEqual(len(initial_token.strip()), 64)
+                self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(token.stat().st_mode & 0o777, 0o600)
+                runner.check_gpu_assets()  # Generated settings satisfy the submodule schema.
+                config.write_bytes(initial_config + b'\n# operator-owned settings\n')
+                runner.prepare_gpu_config()
+                self.assertEqual(config.read_bytes(), initial_config + b'\n# operator-owned settings\n')
+                self.assertEqual(token.read_bytes(), initial_token)
+            with patch.object(runner, 'BACKEND', backend), patch.dict(os.environ, {**env, 'KAKA_GPU_CONFIG':str(backend/'custom/missing.yaml')}):
+                with self.assertRaisesRegex(ValueError, 'Missing custom GPU configuration'):
+                    runner.check_gpu_assets()
+                self.assertFalse((backend/'custom').exists())
 
     def test_foreground_serves_frontend_and_business_api_without_gpu(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -4,6 +4,7 @@ from contextlib import ExitStack
 import http.client
 import os
 from pathlib import Path
+import secrets
 import signal
 import socket
 import subprocess
@@ -35,15 +36,56 @@ def check_gpu_assets():
     env = surface_environment('gpu')
     root = Path(env['KAKA_GPU_MODULE_ROOT'])
     for path in (root/'web/gpu.html', root/'web/gpu.js', root/'web/gpu.css', root/'app/agents/hub.py',
-                 root/'gpu_console/config_api.py', Path(env['KAKA_GPU_CONFIG'])):
+                 root/'gpu_console/config_api.py'):
         if not path.is_file():
             raise ValueError(f'Missing GPU asset/configuration: {path}')
+    config = Path(env['KAKA_GPU_CONFIG'])
+    if not config.exists():
+        if config.resolve() != (BACKEND/'config/local.yaml').resolve():
+            raise ValueError(f'Missing custom GPU configuration: {config}. Create the file or unset KAKA_GPU_CONFIG to use automatic defaults.')
+        print(f'NOTE: default GPU configuration will be initialized on startup: {config}', flush=True)
+    else:
+        import yaml
+        sys.path.insert(0, str(root))
+        from app.config import Settings
+        try:
+            Settings.model_validate(yaml.safe_load(config.read_text(encoding='utf-8-sig')))
+        except (OSError, ValueError, yaml.YAMLError) as error:
+            raise ValueError(f'Invalid GPU configuration: {config}: {error}') from error
+
+
+def prepare_gpu_config():
+    """Prepare only a missing default configuration; never replace operator settings."""
+    config = Path(surface_environment('gpu')['KAKA_GPU_CONFIG'])
+    if config.exists():
+        return
+    if config.resolve() != (BACKEND/'config/local.yaml').resolve():
+        raise ValueError(f'Missing custom GPU configuration: {config}')
+    token = BACKEND/'.runtime/secrets/api_token'
+    token.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        descriptor = os.open(token, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        pass
+    else:
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+            stream.write(secrets.token_hex(32) + '\n')
+    config.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    import yaml
+    try:
+        descriptor = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return
+    with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+        yaml.safe_dump({'clients':[{'id':'kaka-studio', 'token_file':str(token.resolve())}],
+                        'gpus':[], 'mock_api_enabled':False}, stream, sort_keys=False)
+    print(f'Initialized empty GPU configuration: {config}. Mock API disabled; no GPUs registered.', flush=True)
 
 
 def port_number(value):
     try:
         port = int(value)
-    except ValueError as error:
+    except (ValueError, OSError) as error:
         raise argparse.ArgumentTypeError('Port must be an integer') from error
     if not 1 <= port <= 65535:
         raise argparse.ArgumentTypeError('Port must be between 1 and 65535')
@@ -112,6 +154,12 @@ def main():
     if args.check:
         print(f'PASS: selected ports are available ({", ".join(f"{host}:{port}" for host, port in addresses)}); no services started.')
         return 0
+    if 'gpu' in args.services:
+        try:
+            prepare_gpu_config()
+        except (OSError, ValueError) as error:
+            print(f'Unable to prepare GPU configuration: {error}', file=sys.stderr)
+            return 1
 
     stopping = False
 
