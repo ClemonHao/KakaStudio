@@ -18,7 +18,7 @@
   return items.map(p=>{
    const updated=new Date(p.updated_at||p.created_at),date=Number.isNaN(updated.getTime())?'':updated.toLocaleDateString('zh-CN');
    return `<button type="button" class="preset-manager-item ${p.id===selected?'active':''}" data-edit-preset="${esc(p.id)}" aria-pressed="${p.id===selected}"><strong>${esc(p.name)}</strong><small>版本 ${p.revision}${date?' · '+esc(date):''}</small></button>`;
-  }).join('')||'<p class="help">尚无此类别的自定义预设。点击“新增预设”即可创建，也可在对应界面的高级模式中保存。</p>';
+  }).join('')||'<p class="help">尚无此类别的自定义预设。点击“新增预设”即可创建。</p>';
  }
  function editorForm(preset,editable,draft){
   const label=preset.kind==='candidate'?'抽卡生成':'剧本分镜',creating=preset.id===NEW_ID;

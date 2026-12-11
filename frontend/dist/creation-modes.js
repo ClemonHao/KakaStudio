@@ -78,7 +78,7 @@
  }
  function advanced(config,suffix,options){
   const name=key=>key+suffix;
-  return `<section class="creation-advanced" data-advanced ${modes.get(options.key)==='advanced'?'':'hidden'}><h4>画面与背景</h4><div class="fields">${select(name('background'),'背景参考图',config.background||'',references(options),'不指定 / 使用基本场景')}${input(name('environment'),'环境与氛围',config.environment||'')}${input(name('visualStyle'),'画面风格',config.visualStyle||'')}${input(name('camera'),'景别与运镜',config.camera||'')}${input(name('lighting'),'光线与色调',config.lighting||'')}</div><h4>台词与声音</h4><div class="fields">${area(name('dialogue'),'台词 / 旁白',config.dialogue,'可填写角色名、语气及台词；无台词时留空。')}${input(name('voice'),'配音与语气',config.voice||'')}${input(name('sound'),'环境音与音效',config.sound||'')}${input(name('music'),'背景音乐',config.music||'')}${input(name('overlay'),'字幕 / 花字',config.overlay||'')}${area(name('negativePrompt'),'避免出现的内容',config.negativePrompt)}</div><div class="creation-save-preset"><h4>保存当前高级配置</h4><label class="field">自定义预设名称<input data-preset-name="${suffix}" maxlength="60" placeholder="例如：闭馆夜景 · 柔光对白"></label><button type="button" class="btn" data-save-custom-preset="${suffix}">保存为自定义预设</button><p class="help">保存全部高级设置（含台词、字幕）；抽卡另含步数和种子。分镜和抽卡使用各自独立的预设库。</p><p class="creation-preset-feedback" data-save-preset-feedback role="status" aria-live="polite"></p></div></section>`;
+  return `<section class="creation-advanced" data-advanced ${modes.get(options.key)==='advanced'?'':'hidden'}><h4>画面与背景</h4><div class="fields">${select(name('background'),'背景参考图',config.background||'',references(options),'不指定 / 使用基本场景')}${input(name('environment'),'环境与氛围',config.environment||'')}${input(name('visualStyle'),'画面风格',config.visualStyle||'')}${input(name('camera'),'景别与运镜',config.camera||'')}${input(name('lighting'),'光线与色调',config.lighting||'')}</div><h4>台词与声音</h4><div class="fields">${area(name('dialogue'),'台词 / 旁白',config.dialogue,'可填写角色名、语气及台词；无台词时留空。')}${input(name('voice'),'配音与语气',config.voice||'')}${input(name('sound'),'环境音与音效',config.sound||'')}${input(name('music'),'背景音乐',config.music||'')}${input(name('overlay'),'字幕 / 花字',config.overlay||'')}${area(name('negativePrompt'),'避免出现的内容',config.negativePrompt)}</div></section>`;
  }
  function readShots(data,shots){
   return shots.map((shot,i)=>{
@@ -124,11 +124,11 @@
  function clear(form){drafts.delete(form.dataset.creationKey);}
  function invalidatePresets(){customPresets=[];libraryEpoch++;listSequence++;}
  function reset(){drafts.clear();modes.clear();customPresets=[];libraryOwner=null;libraryEpoch++;listSequence++;}
- function mount(form,{shots,onSaveCandidate,api,ownerId,getOwner,canSavePreset=()=>false}={}){
+ function mount(form,{shots,onSaveCandidate,api,ownerId,getOwner}={}){
   if(!form)return;
   const kind=form.dataset.editor==='candidate'?'candidate':'storyboard';
   useOwner(ownerId,kind);
-  const epoch=libraryEpoch,key=form.dataset.creationKey,isStory=form.dataset.editor==='storyboard',saving=new Set();
+  const epoch=libraryEpoch,key=form.dataset.creationKey,isStory=form.dataset.editor==='storyboard';
   let loading=false;
   const current=()=>epoch===libraryEpoch&&libraryOwner===ownerId&&libraryKind===kind&&(!getOwner||getOwner()===ownerId);
   const alive=()=>current()&&form.isConnected;
@@ -147,47 +147,21 @@
     note.textContent=allPresets().find(p=>p.id===value)?.note||'预设当前不可用，请重新选择或刷新预设。';
    });
   }
-  function paintSaveButtons(){
-   if(!alive())return;
-   form.querySelectorAll('[data-save-custom-preset]').forEach(b=>{
-    b.disabled=!api||!canSavePreset()||loading||saving.has(b.dataset.saveCustomPreset);
-    b.textContent=saving.has(b.dataset.saveCustomPreset)?'正在保存…':'保存为自定义预设';
-   });
-  }
   async function loadPresets(){
    if(!api||!alive()||loading)return;
-   const sequence=++listSequence;loading=true;paintSaveButtons();
+   const sequence=++listSequence;loading=true;
    form.querySelectorAll('[data-library-state]').forEach(el=>el.textContent='正在读取个人预设…');
    try{
     const result=await api('/creation-presets?kind='+kind);if(!current()||sequence!==listSequence)return;
     customPresets=result.items.map(p=>({...p,custom:true,note:customNote}));syncChoices();
     if(alive())form.querySelectorAll('[data-library-state]').forEach(el=>el.textContent=`${kind==='candidate'?'抽卡':'分镜'}预设 ${customPresets.length} 个 · 独立预设库`);
    }catch(error){if(alive())form.querySelectorAll('[data-library-state]').forEach(el=>el.textContent='读取个人预设失败：'+error.message+'；可点击刷新预设重试。');}
-   finally{loading=false;paintSaveButtons();}
+   finally{loading=false;}
   }
   function putField(key,suffix,value){
    const field=form.elements.namedItem(key+suffix);if(!field)return;
    if(field.tagName==='SELECT'&&value&&!Array.from(field.options).some(o=>o.value===value))field.add(new Option(value,value));
    field.value=value;
-  }
-  async function saveCustom(button){
-   if(!api||!canSavePreset()||loading||saving.has(button.dataset.saveCustomPreset))return;
-   const suffix=button.dataset.saveCustomPreset,section=button.closest('.creation-save-preset'),nameField=section.querySelector('[data-preset-name]'),status=section.querySelector('[data-save-preset-feedback]');
-   const name=nameField.value.trim();
-   if(!name||name.length>60){status.textContent='请填写 1–60 字的预设名称';nameField.focus();return;}
-   let values;
-   try{values=presetSnapshot(isStory?read()[Number(suffix.slice(1))]:read());}catch(error){status.textContent=error.message;return;}
-   saving.add(suffix);paintSaveButtons();status.textContent='正在保存到个人预设…';
-   try{
-    const preset=await api('/creation-presets',{method:'POST',body:JSON.stringify({name,values,kind})});
-    if(!current())return;
-    listSequence++;customPresets=[...customPresets.filter(p=>p.id!==preset.id),{...preset,custom:true,note:customNote}];
-    if(!alive())return;
-    syncChoices();putField('preset',suffix,preset.id);syncChoices();capture();nameField.value='';
-    form.querySelectorAll('[data-library-state]').forEach(el=>el.textContent=`${kind==='candidate'?'抽卡':'分镜'}预设 ${customPresets.length} 个 · 独立预设库`);
-    status.textContent='预设“'+preset.name+'”已保存，可在'+(kind==='candidate'?'抽卡':'分镜')+'基本模式中选择并应用。';
-   }catch(error){if(alive())status.textContent='保存失败：'+error.message;}
-   finally{saving.delete(suffix);paintSaveButtons();}
   }
   form.addEventListener('input',capture);form.addEventListener('change',event=>{
    if(event.target.name?.startsWith('preset')){
@@ -221,12 +195,11 @@
     putField('preset','','original');form.querySelector('[data-preset-note]').textContent=candidatePresets[0].note;
     capture();feedback('已载入镜头内容；抽卡预设保持独立，候选数量与采样参数保持原设置。');
    }
-   if(button.hasAttribute('data-save-custom-preset'))saveCustom(button);
    if(button.hasAttribute('data-refresh-presets'))loadPresets();
    if(button.hasAttribute('data-save-candidate'))onSaveCandidate?.(read());
   });
   const preview=form.querySelector('[data-prompt-preview]');if(preview)preview.textContent=prompt(read());
-  paintSaveButtons();loadPresets();
+  loadPresets();
  }
  return {presets,candidatePresets,scenes,shotFields,invalidatePresets,presetSnapshot,applyPreset,readShots,readCandidate,storyboard,candidates,candidateDefaults,prompt,taskRequest,clear,reset,mount};
 });

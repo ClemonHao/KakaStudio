@@ -13,10 +13,6 @@
 .creation-preset-action{align-self:end;display:flex;gap:12px;align-items:center;min-width:0}
 .creation-preset-action small{color:var(--muted);font-size:11px;line-height:1.7}
 .creation-library-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;flex-wrap:wrap;color:var(--muted)}
-.creation-save-preset{padding:0 16px 16px;border:1px solid var(--accent-line);border-radius:8px;background:#f6f8fc;margin:20px 0}
-.creation-save-preset>.btn{margin:12px 0}
-.creation-save-preset input{width:100%}
-.creation-preset-feedback{color:var(--accent);font-size:12px;margin-top:8px;overflow-wrap:anywhere}
 .creation-advanced{border-top:1px solid var(--line);margin-top:22px;padding-top:4px}
 .creation-advanced h4,.creation-prompt h4{font-size:13px;margin:18px 0 14px;color:var(--accent)}
 .creation-prompt{border:1px solid var(--line);padding:0 16px 16px;border-radius:8px;background:#fafbfd;margin:20px 0}
@@ -74,3 +70,7 @@
 #director-embed figure{margin:16px 0}
 #director-embed figure img{max-width:100%;max-height:360px;object-fit:contain}
 @media(max-width:767px){.director-frame{height:70vh;min-height:480px}.director-layout .detail-body{padding:12px}#director-embed .inline-buttons>label{width:100%}}
+.detail-layout.project-detail-layout{grid-template-columns:minmax(0,1fr)}
+.project-production-info .status-line{gap:20px}
+.project-production-info .status-line>span:first-child{color:var(--muted);flex-shrink:0}
+.project-production-info .status-line>span:last-child{text-align:right;overflow-wrap:anywhere;min-width:0}
