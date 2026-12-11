@@ -1,0 +1,25 @@
+[Unit]
+Description=Kaka Studio creative workspace
+After=network.target
+
+[Service]
+Type=simple
+User=kaka
+Group=kaka
+WorkingDirectory=/srv/kakastudio/backend
+EnvironmentFile=/etc/kaka-studio/server.env
+Environment=KAKA_SURFACE=user
+Environment=PORT=4173
+ExecStart=/srv/kakastudio/backend/.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 4173 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-access-log
+Restart=on-failure
+RestartSec=5
+UMask=0077
+Environment=PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/kakastudio/backend/.local
+
+[Install]
+WantedBy=multi-user.target

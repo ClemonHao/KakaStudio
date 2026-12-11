@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .database import ROOT, ROLES, PERMISSIONS, audit, db, fingerprint, initialize, now, password_hash, password_matches, public_user
+from .database import ROOT, ROLES, PERMISSIONS, audit, db, fingerprint, initialize, now, password_hash, password_matches, public_user, role_catalog
 from .comfy import ComfyHTTPAdapter, WORKFLOWS
 from .notifications import notification_worker, install_routes as install_notification_routes
 from .access import visible_engineering_ids, require_engineering_access, require_project_access
@@ -87,7 +87,11 @@ async def request_policy(request, call_next):
     response = await call_next(request)
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'same-origin'
-    response.headers['X-Frame-Options'] = 'DENY'
+    # The local director is the sole embeddable document; keep other pages protected.
+    director_document = request.url.path == '/director/index.html'
+    response.headers['X-Frame-Options'] = 'SAMEORIGIN' if director_document else 'DENY'
+    if director_document:
+        response.headers['Content-Security-Policy'] = "frame-ancestors 'self'"
     response.headers['Cache-Control'] = 'no-store' if request.url.path.startswith('/api/') else 'no-cache'
     return response
 
@@ -130,17 +134,30 @@ class PasswordChange(StrictModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=10, max_length=128)
 
+class RolePermissionChange(StrictModel):
+    revision: int = Field(ge=1)
+    permission: str
+    enabled: bool = Field(strict=True)
+
+    @field_validator('permission')
+    @classmethod
+    def valid_permission(cls,value):
+        if value not in PERMISSIONS:raise ValueError('未知权限')
+        return value
+
 class GenerateParameters(StrictModel):
     prompt: str = Field(min_length=1, max_length=4000)
     steps: int = Field(default=50, ge=1, le=100)
     seed: int = Field(default_factory=lambda: secrets.randbelow(2**32), ge=0, le=9007199254740991)
     duration_seconds: int = Field(default=10, ge=1, le=10)
+    shot_index: int | None = Field(default=None, ge=0, le=9999)
 
 class JobCreate(StrictModel):
     engineering_id: str | None = Field(default=None, max_length=100)
     project_id: str = Field(min_length=1, max_length=100)
     workflow_id: Literal['ref2va-v1'] = 'ref2va-v1'
     candidate_count: int = Field(default=3, ge=1, le=8)
+    kind: Literal['candidate','full'] = 'candidate'
     parameters: GenerateParameters
     idempotency_key: str = Field(min_length=8, max_length=100)
 
@@ -151,9 +168,9 @@ def current(request: Request):
     token = request.cookies.get(COOKIE, '')
     with db() as con:
         row = con.execute('SELECT users.*,sessions.csrf FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires>? AND users.status="active"', (fingerprint(token), time.time())).fetchone()
-    if not row:
-        raise HTTPException(401, '请先登录')
-    user = public_user(row)
+        if not row:
+            raise HTTPException(401, '请先登录')
+        user = public_user(row,con)
     if SURFACE == 'gpu' and (user['role'] != 'admin' or 'system.manage' not in user['permissions']):
         raise HTTPException(403, 'GPU 控制台仅向系统管理员开放')
     if SURFACE == 'admin' and not {'users.manage','system.manage','engineering.manage'}.intersection(user['permissions']):
@@ -266,13 +283,50 @@ def change_password(data: PasswordChange, response: Response, user=Depends(curre
 
 @app.get('/api/permissions', tags=['Users'])
 def permissions(user=Depends(current)):
-    return {'permissions': PERMISSIONS, 'roles': ROLES}
+    return {'permissions': PERMISSIONS, 'roles': role_catalog(),
+            'can_edit_roles':user['role']=='admin' and 'users.manage' in user['permissions']}
+
+@app.patch('/api/roles/{role}/permissions', tags=['Users'])
+def update_role_permission(role:str,data:RolePermissionChange,actor=Depends(require('users.manage'))):
+    if actor['role']!='admin':raise HTTPException(403,'只有管理员可以修改角色组权限')
+    if role not in ROLES:raise HTTPException(404,'角色组不存在')
+    with db(write=True) as con:
+        current_actor=con.execute('SELECT * FROM users WHERE id=?',(actor['id'],)).fetchone()
+        if not current_actor or current_actor['status']!='active' or current_actor['role']!='admin':
+            raise HTTPException(403,'管理员授权已变更，请刷新后重试')
+        definition=role_catalog(con)[role]
+        if not definition['editable'] or data.permission in definition['locked_permissions']:
+            raise HTTPException(403,'管理员权限固定，工程管理权限仅向管理员开放')
+        if definition['revision']!=data.revision:
+            raise HTTPException(409,'角色组权限已更新，请刷新后再操作')
+        before=data.permission in definition['permissions']
+        if before==data.enabled:return {'role':role,'definition':definition,'affected_users':0}
+        selected=set(definition['permissions'])
+        if data.enabled:selected.add(data.permission)
+        else:selected.discard(data.permission)
+        ordered=[permission for permission in PERMISSIONS if permission in selected]
+        con.execute('UPDATE role_permissions SET permissions=?,revision=revision+1,updated_at=? WHERE role=?',
+                    (json.dumps(ordered),now(),role))
+        affected=con.execute('''UPDATE users SET revision=revision+1,updated_at=?
+            WHERE role=? AND permissions IS NULL''',(now(),role)).rowcount
+        if data.permission=='engineering.owner' and not data.enabled:
+            assignments=con.execute('''SELECT engineering_projects.id,engineering_projects.owner_user_id
+                FROM engineering_projects JOIN users ON users.id=engineering_projects.owner_user_id
+                WHERE users.role=? AND users.permissions IS NULL''',(role,)).fetchall()
+            for assignment in assignments:
+                con.execute("UPDATE engineering_projects SET owner_user_id=NULL,owner='',revision=revision+1,updated_at=? WHERE id=?",
+                            (now(),assignment['id']))
+                audit(con,actor['id'],'engineering.owner_cleared',assignment['id'],
+                      {'user_id':assignment['owner_user_id'],'reason':'角色组负责人资格移除'})
+        audit(con,actor['id'],'role.permission_updated',role,{'permission':data.permission,'before':before,
+              'enabled':data.enabled,'affected_users':affected})
+        return {'role':role,'definition':role_catalog(con)[role],'affected_users':affected}
 
 @app.get('/api/users', tags=['Users'])
 def list_users(user=Depends(require('users.manage'))):
     with db() as con:
         rows = con.execute('SELECT * FROM users ORDER BY CASE status WHEN "pending" THEN 0 ELSE 1 END,created_at DESC').fetchall()
-    return {'items': [public_user(r) for r in rows]}
+        return {'items': [public_user(r,con) for r in rows]}
 
 @app.patch('/api/users/{uid}', tags=['Users'])
 def update_user(uid: str, data: UserChange, actor=Depends(require('users.manage'))):
@@ -294,9 +348,9 @@ def update_user(uid: str, data: UserChange, actor=Depends(require('users.manage'
                     (data.display_name, data.status, data.role, json.dumps(data.permissions) if data.permissions is not None else None, data.admin_note, now(), uid))
         if data.status != 'active':
             con.execute('DELETE FROM sessions WHERE user_id=?', (uid,))
-        audit(con, actor['id'], 'user.updated', uid, {'before': public_user(old), 'after': data.model_dump(exclude={'revision'})})
+        audit(con, actor['id'], 'user.updated', uid, {'before': public_user(old,con), 'after': data.model_dump(exclude={'revision'})})
         updated = con.execute('SELECT * FROM users WHERE id=?', (uid,)).fetchone()
-        if updated['status'] != 'active' or 'engineering.owner' not in public_user(updated)['permissions']:
+        if updated['status'] != 'active' or 'engineering.owner' not in public_user(updated,con)['permissions']:
             assigned=con.execute('SELECT id FROM engineering_projects WHERE owner_user_id=?',(uid,)).fetchall()
             con.execute("UPDATE engineering_projects SET owner_user_id=NULL,owner='',revision=revision+1,updated_at=? WHERE owner_user_id=?",(now(),uid))
             for engineering in assigned:
@@ -347,14 +401,14 @@ def create_job(data: JobCreate, user=Depends(require('generation.submit'))):
             require_engineering_access(con,data.engineering_id,user)
             raise HTTPException(422,'视频项目与工程不匹配')
         old = con.execute('SELECT * FROM generation_jobs WHERE owner_id=? AND idempotency_key=?', (user['id'], data.idempotency_key)).fetchone()
-        values = (data.project_id, data.workflow_id, json.dumps(data.parameters.model_dump(), sort_keys=True), data.candidate_count)
+        values = (data.project_id, data.workflow_id, json.dumps(data.parameters.model_dump(exclude_none=True), sort_keys=True), data.candidate_count)
         if old:
-            if (old['project_id'], old['workflow_id'], old['parameters'], old['candidate_count']) != values or old['engineering_id'] != engineering_id:
+            if (old['project_id'], old['workflow_id'], old['parameters'], old['candidate_count']) != values or old['engineering_id'] != engineering_id or old['kind']!=data.kind:
                 raise HTTPException(409, '相同幂等键不能用于不同的生成参数')
             return job_public(old)
         jid = str(uuid.uuid4())
-        con.execute('INSERT INTO generation_jobs(id,owner_id,project_id,workflow_id,parameters,candidate_count,status,message,idempotency_key,created_at,updated_at,engineering_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-                    (jid, user['id'], *values, 'awaiting_configuration', '任务草稿已保存；等待接入 ComfyUI 工作流，尚未开始生成', data.idempotency_key, now(), now(), engineering_id))
+        con.execute('INSERT INTO generation_jobs(id,owner_id,project_id,workflow_id,parameters,candidate_count,status,message,idempotency_key,created_at,updated_at,engineering_id,kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    (jid, user['id'], *values, 'awaiting_configuration', '任务草稿已保存；等待接入 ComfyUI 工作流，尚未开始生成', data.idempotency_key, now(), now(), engineering_id,data.kind))
         audit(con, user['id'], 'generation.draft_created', jid, {'project_id': data.project_id})
         return job_public(con.execute('SELECT * FROM generation_jobs WHERE id=?', (jid,)).fetchone())
 
@@ -401,7 +455,10 @@ def job(jid: str, user=Depends(require('generation.read'))):
 @app.get('/api/generation/jobs/{jid}/candidates', tags=['Generation'])
 def candidates(jid: str, user=Depends(require('generation.read'))):
     row = accessible_job(jid, user)
-    return {'items': [], 'job_status': row['status'], 'message': '尚未生成候选视频'}
+    from .candidate_reviews import candidate_public
+    with db() as con:
+        items=con.execute('SELECT * FROM generation_candidates WHERE job_id=? ORDER BY created_at,id',(jid,)).fetchall()
+        return {'items':[candidate_public(con,c) for c in items], 'job_status':row['status'], 'message':'尚未生成候选视频' if not items else ''}
 
 @app.post('/api/generation/jobs/{jid}/cancel', tags=['Generation'])
 def cancel(jid: str, user=Depends(require('generation.submit'))):
@@ -433,8 +490,16 @@ def generation_assets(user=Depends(require('assets.write'))):
     raise HTTPException(501, '参考素材上传接口已预留；需接入服务端存储与 ComfyUI 上传映射')
 
 install_notification_routes(app, require)
+from .email_notifications import install_routes as install_email_routes
+install_email_routes(app, require)
+from .notification_groups import install_routes as install_group_notification_routes
+install_group_notification_routes(app, require)
 from .portfolio import install_routes
 install_routes(app, current, require)
+from .creation_presets import install_routes as install_creation_preset_routes
+install_creation_preset_routes(app, current)
+from .candidate_reviews import install_routes as install_candidate_review_routes
+install_candidate_review_routes(app, current, require)
 
 @app.get('/api/engineering-projects/{eid}/characters', tags=['Engineering'])
 def engineering_characters(eid: str, user=Depends(require('assets.read'))):

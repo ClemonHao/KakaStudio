@@ -1,0 +1,3 @@
+# Generated bundle includes Three.js shader strings with intentional whitespace.
+frontend/dist/director/assets/* -whitespace linguist-generated=true
+frontend/vendor/** linguist-vendored=true

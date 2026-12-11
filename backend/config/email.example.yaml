@@ -1,0 +1,19 @@
+# Copy outside version control; point KAKA_EMAIL_CONFIG at its absolute path.
+# Enable only after replacing the example addresses and SMTP server.
+enabled: false
+mode: smtp
+sender: studio@example.invalid
+sender_name: 卡卡工坊通知
+recipients:
+  - reviewer@example.invalid
+smtp_host: smtp.example.invalid
+smtp_port: 587
+security: starttls  # Use ssl for implicit TLS, usually port 465.
+username: studio@example.invalid
+password_env: KAKA_EMAIL_PASSWORD
+# Alternative: remove password_env and use a mounted secret file.
+# password_file: ../secrets/email-password
+# Relative secret paths resolve against this YAML file's directory.
+timeout_seconds: 10
+max_attempts: 3
+retry_seconds: 30

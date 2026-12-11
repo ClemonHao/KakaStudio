@@ -19,3 +19,5 @@ backend/backend/private-assets/characters/*
 !backend/backend/private-assets/characters/paopao.png
 !backend/backend/private-assets/characters/shasha.png
 !backend/backend/private-assets/characters/kaka.png
+frontend/director/node_modules/
+frontend/director/.vite/

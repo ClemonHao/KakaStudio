@@ -1,0 +1,20 @@
+# Optional external configuration. The admin UI creates .local/notification-groups.yaml
+# by default. Override with absolute KAKA_NOTIFICATION_GROUPS_CONFIG if needed.
+# Never put real keys in this example or in version control.
+groups:
+  - id: production-team
+    name: 制作组
+    enabled: true
+    mode: mock # live sends through configured providers; mock never contacts them.
+    channels: [email, wechat]
+    email_recipients:
+      - producer@example.invalid
+      - reviewer@example.invalid
+    # Only bind existing engineering IDs. Empty means manual notification only.
+    engineering_ids: [aquarium]
+    wechat_use_global: false
+    wechat_key_files: []
+    wechat_key_envs: []
+    # For live WeChat, configure one or more SCT SendKeys outside this file:
+    # wechat_key_envs: [KAKA_PRODUCTION_SENDKEY]
+    # wechat_key_files: [../secrets/production-sendkey]

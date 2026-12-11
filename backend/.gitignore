@@ -11,4 +11,9 @@ config/*.lock
 
 agent.yaml
 config/agent.local.yaml
+config/email*.local.yaml
 data/
+
+.kaka-email-*.secret
+.kaka-notification-*.secret
+config/notification-groups*.local.yaml

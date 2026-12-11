@@ -1,0 +1,9 @@
+# No SMTP connection or credentials are used in this mode.
+enabled: true
+mode: mock
+sender: studio@example.invalid
+sender_name: 卡卡工坊通知
+recipients:
+  - reviewer@example.invalid
+max_attempts: 3
+retry_seconds: 1

@@ -8,6 +8,7 @@ const allVideoProjects=()=>Object.values(projectGroups).flat();
 let portfolioOwnerId=null,portfolioEpoch=0;
 const legacyBrowserData={projects:structuredClone(allVideoProjects()),assets:structuredClone(Object.values(assetGroups).flat()),logs:structuredClone(Object.values(logGroups).flat())};
 function clearPortfolioView(){
+ if(typeof CreationModes!=='undefined')CreationModes.reset();
  portfolioEpoch++;
  engineeringProjects=[];projectSnapshots.clear();portfolioReady=false;portfolioOwnerId=null;
  STORY_CONTENT.characters=[];

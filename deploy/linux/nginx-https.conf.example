@@ -1,0 +1,23 @@
+# Optional later migration to HTTPS. Replace domain and provision certificate first.
+server {
+    listen 80;
+    server_name studio.example.com;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl;
+    server_name studio.example.com;
+    ssl_certificate /etc/letsencrypt/live/studio.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/studio.example.com/privkey.pem;
+    location = /admin.html { return 404; }
+    location / {
+        proxy_pass http://127.0.0.1:4173;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_read_timeout 120s;
+    }
+}
+# Preserve application X-Frame-Options / CSP headers. Serve at the domain root.
+# When adopting HTTPS set KAKA_SECURE_COOKIE=1 for kaka-web only (systemd override),
+# leaving the SSH-tunneled HTTP admin surface at 0.

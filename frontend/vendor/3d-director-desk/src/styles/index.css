@@ -1,0 +1,6 @@
+/*
+ * Tailwind 只作布局工具层(关 preflight,避免 reset 覆盖 MUI 样式)。
+ * 组件样式一律 MUI;主题在 src/ui/theme.ts(MUI theme 对象)。
+ */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);

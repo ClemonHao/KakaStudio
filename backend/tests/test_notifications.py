@@ -14,7 +14,9 @@ class NotificationTest(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory()
         self.patch=patch.object(database,'DB_PATH',Path(self.temp.name)/'test.sqlite3')
         self.patch.start()
-        self.env=patch.dict('os.environ',{'SERVERCHAN_SENDKEY':'SCTtest-only'})
+        self.env=patch.dict('os.environ',{'SERVERCHAN_SENDKEY':'SCTtest-only',
+            'KAKA_EMAIL_CONFIG':str(Path(self.temp.name)/'email.yaml'),
+            'KAKA_NOTIFICATION_GROUPS_CONFIG':str(Path(self.temp.name)/'groups.yaml')})
         self.env.start()
         initialize()
 

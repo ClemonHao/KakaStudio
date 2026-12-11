@@ -126,6 +126,35 @@ def initialize():
             last_error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, sent_at TEXT
         )''')
         con.execute('CREATE INDEX IF NOT EXISTS notification_pending ON notification_outbox(status,available_at)')
+        notification_columns={r['name'] for r in con.execute('PRAGMA table_info(notification_outbox)')}
+        # Additive migration: existing records retain their ServerChan identity and state.
+        for name,definition in {
+            'channel': "TEXT NOT NULL DEFAULT 'serverchan'",
+            'recipient': "TEXT NOT NULL DEFAULT ''",
+            'transport': "TEXT NOT NULL DEFAULT 'serverchan'",
+            'config_id': "TEXT NOT NULL DEFAULT ''",
+            'mock_scenario': "TEXT NOT NULL DEFAULT 'success'",
+            'group_id': "TEXT NOT NULL DEFAULT ''",
+            'group_name': "TEXT NOT NULL DEFAULT ''",
+            'batch_id': "TEXT NOT NULL DEFAULT ''",
+            'target_id': "TEXT NOT NULL DEFAULT ''",
+            'force_mock': 'INTEGER NOT NULL DEFAULT 0',
+        }.items():
+            if name not in notification_columns:
+                con.execute(f'ALTER TABLE notification_outbox ADD COLUMN {name} {definition}')
+        con.execute('CREATE INDEX IF NOT EXISTS notification_channel_pending ON notification_outbox(channel,status,available_at)')
+        con.execute('''CREATE TABLE IF NOT EXISTS notification_email_mock (
+            notification_id TEXT PRIMARY KEY REFERENCES notification_outbox(id) ON DELETE CASCADE,
+            message TEXT NOT NULL, created_at TEXT NOT NULL
+        )''')
+        con.execute('CREATE INDEX IF NOT EXISTS notification_group_records ON notification_outbox(group_id,created_at)')
+        con.execute('''CREATE TABLE IF NOT EXISTS notification_batches (
+            id TEXT PRIMARY KEY,event_key TEXT NOT NULL UNIQUE,payload_hash TEXT NOT NULL,created_at TEXT NOT NULL
+        )''')
+        con.execute('''CREATE TABLE IF NOT EXISTS notification_group_mock (
+            notification_id TEXT PRIMARY KEY REFERENCES notification_outbox(id) ON DELETE CASCADE,
+            message TEXT NOT NULL,created_at TEXT NOT NULL
+        )''')
         # Table existence is the one-time migration marker: removals are never
         # undone by service restarts (initialize resets user_version above).
         has_members = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='engineering_members'").fetchone()
@@ -141,7 +170,63 @@ def initialize():
                 con.execute('INSERT OR IGNORE INTO engineering_members(engineering_id,user_id,added_at) VALUES (?,?,?)',
                             ('aquarium', row['id'], now()))
             audit(con,None,'engineering.member_scope_enabled',detail={'legacy_engineering':'aquarium','preserved_demo_members':['hao','wang']})
-        con.execute('PRAGMA user_version=6')
+        con.execute('''CREATE TABLE IF NOT EXISTS role_permissions (
+            role TEXT PRIMARY KEY,permissions TEXT NOT NULL,
+            revision INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL
+        )''')
+        for role,definition in ROLES.items():
+            con.execute('INSERT OR IGNORE INTO role_permissions(role,permissions,updated_at) VALUES (?,?,?)',
+                        (role,json.dumps(definition['permissions']),now()))
+        con.execute('''CREATE TABLE IF NOT EXISTS creation_presets (
+            id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),
+            name TEXT NOT NULL COLLATE NOCASE,values_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+            revision INTEGER NOT NULL DEFAULT 1,deleted_at TEXT
+        )''')
+        preset_columns={r['name'] for r in con.execute('PRAGMA table_info(creation_presets)')}
+        if 'deleted_at' not in preset_columns:
+            # Preserve v10 records and IDs while replacing the unconditional name
+            # constraint with uniqueness among active presets (deletion is reversible).
+            con.execute('ALTER TABLE creation_presets RENAME TO creation_presets_v10')
+            con.execute('''CREATE TABLE creation_presets (
+                id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),
+                name TEXT NOT NULL COLLATE NOCASE,values_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 1,deleted_at TEXT
+            )''')
+            con.execute('''INSERT INTO creation_presets(id,owner_id,name,values_json,created_at,updated_at)
+                SELECT id,owner_id,name,values_json,created_at,created_at FROM creation_presets_v10''')
+            con.execute('DROP TABLE creation_presets_v10')
+        preset_columns={r['name'] for r in con.execute('PRAGMA table_info(creation_presets)')}
+        if 'kind' not in preset_columns:
+            con.execute("ALTER TABLE creation_presets ADD COLUMN kind TEXT NOT NULL DEFAULT 'storyboard'")
+            for row in con.execute('SELECT id,values_json FROM creation_presets').fetchall():
+                values=json.loads(row['values_json'])
+                if 'steps' in values or 'seed' in values:
+                    con.execute("UPDATE creation_presets SET kind='candidate' WHERE id=?",(row['id'],))
+        con.execute('DROP INDEX IF EXISTS creation_preset_active_name')
+        con.execute('''CREATE UNIQUE INDEX IF NOT EXISTS creation_preset_kind_name
+            ON creation_presets(owner_id,kind,name) WHERE deleted_at IS NULL''')
+        job_columns={r['name'] for r in con.execute('PRAGMA table_info(generation_jobs)')}
+        for name,definition in {'kind':"TEXT NOT NULL DEFAULT 'candidate'",'parent_job_id':'TEXT','source_candidate_id':'TEXT'}.items():
+            if name not in job_columns:con.execute(f'ALTER TABLE generation_jobs ADD COLUMN {name} {definition}')
+        con.execute('''CREATE TABLE IF NOT EXISTS generation_candidates (
+            id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES generation_jobs(id),
+            output_key TEXT NOT NULL,output_path TEXT NOT NULL,
+            shot_index INTEGER NOT NULL,duration_seconds REAL NOT NULL,
+            parameters_json TEXT NOT NULL,source TEXT NOT NULL DEFAULT 'comfyui',
+            state TEXT NOT NULL DEFAULT 'pending',revision INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,UNIQUE(job_id,output_key)
+        )''')
+        con.execute('''CREATE UNIQUE INDEX IF NOT EXISTS candidate_job_approved
+            ON generation_candidates(job_id) WHERE state='approved' ''')
+        con.execute('''CREATE TABLE IF NOT EXISTS candidate_reviews (
+            id TEXT PRIMARY KEY,candidate_id TEXT NOT NULL UNIQUE REFERENCES generation_candidates(id),
+            actor_id TEXT NOT NULL REFERENCES users(id),decision TEXT NOT NULL,
+            payload_json TEXT NOT NULL,rework_prompt TEXT NOT NULL DEFAULT '',
+            rework_job_id TEXT REFERENCES generation_jobs(id),created_at TEXT NOT NULL
+        )''')
+        con.execute('PRAGMA user_version=12')
     os.chmod(DB_PATH, 0o600)
 
 def password_hash(password):
@@ -160,12 +245,31 @@ def password_matches(password, encoded):
 def fingerprint(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
-def public_user(row):
+def role_catalog(con=None):
+    if con is None:
+        with db() as connection:
+            return role_catalog(connection)
+    stored={row['role']:row for row in con.execute('SELECT * FROM role_permissions')}
+    catalog={}
+    for role,definition in ROLES.items():
+        record=stored.get(role)
+        # Administrators retain the existing full-permission recovery path.
+        permissions=definition['permissions'] if role=='admin' or record is None else json.loads(record['permissions'])
+        catalog[role]={
+            'label':definition['label'],'permissions':list(permissions),
+            'revision':record['revision'] if record else 1,
+            'editable':role!='admin',
+            'locked_permissions':list(PERMISSIONS) if role=='admin' else ['engineering.manage'],
+        }
+    return catalog
+
+
+def public_user(row, con=None):
     data = dict(row)
     data.pop('password_hash', None)
     override = json.loads(data['permissions']) if data['permissions'] is not None else None
     data['permission_mode'] = 'custom' if override is not None else 'role'
-    data['permissions'] = override if override is not None else ROLES[data['role']]['permissions']
+    data['permissions'] = override if override is not None else role_catalog(con)[data['role']]['permissions']
     return data
 
 def audit(con, actor, action, target=None, detail=None):

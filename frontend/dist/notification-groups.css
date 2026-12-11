@@ -1,0 +1,33 @@
+#notification-groups{min-width:0}#notification-groups [hidden]{display:none!important}
+#notification-groups .ng-grid{display:grid;grid-template-columns:minmax(240px,.8fr) minmax(0,1.3fr);gap:20px;align-items:start}
+#notification-groups .field,#notification-groups .ng-check,#notification-groups .ng-filters label{font-size:14px;color:var(--ink)}
+#notification-groups input,#notification-groups textarea,#notification-groups select{font-size:16px;min-width:0}
+#notification-groups .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+#notification-groups .help,#notification-groups .meta{font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+#notification-groups .page-heading p,#notification-groups .notice{font-size:14px;line-height:1.75}
+#notification-groups .notice a{color:var(--accent);text-decoration:underline}
+#notification-groups .ng-group{padding:18px 0;border-bottom:1px solid var(--line)}
+#notification-groups .ng-group:first-child{padding-top:0}#notification-groups .ng-group:last-child{border:0;padding-bottom:0}
+#notification-groups .ng-group p{font-size:14px;margin:8px 0;line-height:1.7}
+#notification-groups .ng-choice-set{border:1px solid var(--line);border-radius:8px;margin:20px 0;padding:14px 16px;min-width:0}
+#notification-groups legend{font-size:14px;padding:0 6px}#notification-groups .ng-check{display:flex;gap:8px;align-items:flex-start;margin:10px 0;line-height:1.7;flex-wrap:wrap}
+#notification-groups .ng-check input{width:18px;height:18px;padding:0;flex-shrink:0;min-height:0;margin-top:3px}
+#notification-groups .ng-check small{color:var(--muted);font-size:13px}
+#notification-groups .ng-engineerings{max-height:240px;overflow:auto}
+#notification-groups #ng-wechat-fields,#notification-groups #ng-email-fields{margin:20px 0}
+#notification-groups #ng-wechat-fields textarea{-webkit-text-security:disc}
+#notification-groups .ng-feedback{font-size:14px;padding:12px 14px;background:var(--accent-soft);border-radius:6px;overflow-wrap:anywhere}
+#notification-groups .is-error{background:#fff0ec;color:#af4939}
+#notification-groups .ng-filters,#notification-groups .ng-send-actions{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px}
+#notification-groups .ng-send-actions{margin:20px 0}
+#notification-groups .ng-filters{padding:0 22px 20px;align-items:center}
+#notification-groups .ng-filters label{display:flex;align-items:center;gap:8px}
+#notification-groups .ng-filters small{font-size:13px;color:var(--muted);margin-left:auto}
+#notification-groups .ng-record-table{min-width:800px}
+#notification-groups .ng-record-table td,#notification-groups .ng-record-table th{font-size:14px}
+#notification-groups .ng-record-detail{white-space:normal;max-width:240px;overflow-wrap:anywhere}
+#notification-groups .ng-record-detail button{display:block;margin-top:10px}
+#notification-groups .ng-pagination{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;font-size:14px;border-top:1px solid var(--line);padding:16px 22px}
+#notification-groups .ng-pagination>div{display:flex;gap:8px}
+@media(max-width:1000px){#notification-groups .ng-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:680px){#notification-groups .fields{grid-template-columns:minmax(0,1fr)}#notification-groups .ng-record-table{min-width:0;width:100%}#notification-groups .ng-filters{padding:0 16px 16px;align-items:stretch}#notification-groups .ng-filters label{flex:1;min-width:110px;flex-direction:column;align-items:stretch}#notification-groups .ng-filters small{margin:0;flex-basis:100%}#notification-groups .ng-send-actions>*{width:100%}#notification-groups .ng-pagination{padding:16px}}

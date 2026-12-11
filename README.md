@@ -56,3 +56,5 @@ node --test tests/*.test.cjs
 ```
 
 详见 [后端说明](backend/README.md)、[前端说明](frontend/README.md)、[GPU 说明](backend/gpu-manager/README.md)、[迁移记录](docs/REPOSITORY_LAYOUT.md)。
+
+Linux 服务器直接安装、systemd 常驻、HTTPS 代理、数据迁移及部署自检见 [Linux 部署说明](deploy/linux/README.md)。

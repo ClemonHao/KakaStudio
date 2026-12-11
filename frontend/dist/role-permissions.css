@@ -1,0 +1,26 @@
+/* Editable role matrix; preserve existing sidebar, shell and responsive widths. */
+#role-permissions [hidden]{display:none!important}
+#role-permissions .role-permission-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+#role-permissions[data-editing="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-line)}
+#role-permissions[data-editing="false"] .role-permission-toggle:disabled{opacity:1}
+#role-permissions .role-permission-feedback{margin:0;padding:4px 22px 18px;font-size:14px;line-height:1.7;color:#526b87}
+#role-permissions .role-permission-feedback.is-error{color:#af4939}
+#role-permissions .role-permission-matrix{width:100%;min-width:730px}
+#role-permissions .role-permission-matrix th,#role-permissions .role-permission-matrix td{padding:16px 14px;font-size:14px;vertical-align:middle}
+#role-permissions .role-permission-matrix tbody th{text-align:left;font-weight:400;min-width:190px;background:#fff;color:var(--ink)}
+#role-permissions .role-permission-matrix .meta{font-size:12px;line-height:1.6;margin-top:5px;font-weight:400}
+#role-permissions .role-permission-toggle{display:flex;align-items:center;justify-content:center;width:100%;min-width:72px;min-height:44px;padding:9px 12px;border:1px solid transparent;border-radius:8px;background:#edf3f7;color:#6a8096;font-size:14px;line-height:1.5;cursor:pointer}
+#role-permissions .role-permission-toggle.is-allowed{color:#167b70;background:#e5f4ef}
+#role-permissions .role-permission-toggle:not(:disabled):hover{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+#role-permissions .role-permission-toggle:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+#role-permissions .role-permission-toggle:disabled{cursor:default;opacity:.75}
+#role-permissions .role-permission-toggle[aria-busy="true"]{cursor:wait}
+#role-permissions .role-permission-note{padding:16px 22px;border-top:1px solid var(--line);font-size:13px;line-height:1.8;color:#687c8e}
+@media(max-width:680px){
+ #role-permissions .panel-heading{align-items:flex-start;gap:12px;flex-wrap:wrap}
+ #role-permissions .role-permission-actions{flex:1 1 100%;justify-content:space-between}
+ #role-permissions .role-permission-matrix th,#role-permissions .role-permission-matrix td{padding:12px}
+ #role-permissions .role-permission-matrix tbody th{position:sticky;left:0;z-index:1;min-width:155px;max-width:170px;white-space:normal}
+ #role-permissions .role-permission-feedback{padding:0 16px 16px}
+ #role-permissions .role-permission-note{padding:16px}
+}

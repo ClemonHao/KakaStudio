@@ -32,6 +32,7 @@ async function refreshAccount() {
   const changed=account.user?.id!==data.user.id||JSON.stringify(account.user?.engineering_ids)!==JSON.stringify(data.user.engineering_ids)||JSON.stringify(account.user?.permissions)!==JSON.stringify(data.user.permissions);
   account.user=data.user; account.csrf=data.csrf_token;
   account.catalog=await api('/permissions');
+  window.RolePermissionMatrix?.sync(account.catalog);
   if(changed){$('#modal')?.close();clearPortfolioView();}
   if(!portfolioReady&&(can('projects.read')||can('engineering.manage')))await loadPortfolio();
 }
@@ -88,9 +89,9 @@ function adminSystem() {
   return title('系统配置','查看后端、微信通知与视频生成服务接入状态。')+`<div class="panel"><div class="panel-heading"><h2>微信通知 · Server酱</h2></div><div class="detail-body"><div id="notification-state">正在读取通知状态…</div><p class="help">视频项目状态变化后异步通知。仅编辑名称、内容或进度不会重复推送。密钥由服务器保存。</p></div></div><div class="panel"><div class="panel-heading"><h2>后端与 ComfyUI 接入</h2><span class="badge">本地管理端</span></div><div class="detail-body"><div id="integration-state">正在读取连接状态…</div><p class="help">账号、权限和任务草稿已保存到 SQLite。ComfyUI 的真实执行仍需导入工作流与节点映射。</p><div class="inline-buttons"><a class="btn" href="/api/docs" target="_blank" rel="noopener">API 接口文档</a></div></div></div><div class="notice">服务地址等配置由服务器环境变量管理。当前页面仅展示接入状态，不会启动视频生成。</div>`;
 }
 function adminPermissions() {
-  const entries=Object.entries(account.catalog.roles);
-  return title('权限配置','查看角色默认权限，进入成员管理保存每位用户的授权。',`<a class="btn primary" href="#users">配置成员权限</a>`)+`<div class="panel"><div class="panel-heading"><h2>角色权限矩阵</h2></div><div class="table-wrap"><table><thead><tr><th>业务权限</th>${entries.map(([k,r])=>`<th>${esc(r.label)}</th>`).join('')}</tr></thead><tbody>${Object.entries(account.catalog.permissions).map(([key,label])=>`<tr><td>${esc(label)}<div class="meta">${key}</div></td>${entries.map(([k,r])=>`<td><span class="badge ${r.permissions.includes(key)?'teal':''}">${r.permissions.includes(key)?'允许':'—'}</span></td>`).join('')}</tr>`).join('')}</tbody></table></div></div><div class="notice">角色模板为当前系统默认规则。逐人调整请在“用户管理”选择跟随角色或自定义权限，保存后由后端执行授权检查。</div>`;
+  return title('权限配置','默认只读；进入修改模式后，点击角色组权限块自动保存。',`<a class="btn" href="#users">配置成员个人权限</a>`)+RolePermissionMatrix.render(account.catalog);
 }
+
 async function adminAudit(sequence) {
   try {const r=await api('/audit');if(sequence!==viewSequence)return;$('#main').innerHTML=title('操作审计','查询最近 100 条账号、权限和任务操作记录。',btn('刷新','data-account-action="refresh-users"'))+`<div class="panel"><div class="table-wrap"><table><thead><tr><th>操作</th><th>操作人</th><th>时间</th><th>对象</th></tr></thead><tbody>${r.items.map(a=>`<tr><td>${esc(a.action)}</td><td>${esc(a.actor_name||'申请人')}</td><td>${esc(new Date(a.created_at).toLocaleString('zh-CN'))}</td><td>${esc(a.target||'—')}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">暂无审计记录</td></tr>'}</tbody></table></div></div>`;}catch(e){if(sequence===viewSequence)$('#main').innerHTML=title('操作审计',e.message);}
 }
@@ -111,7 +112,7 @@ async function realTasks(sequence) {
   try {
     const r=await api('/generation/jobs?engineering_id='+encodeURIComponent(activeEngineeringId));if(sequence!==viewSequence||!$('#main'))return;
     const labels={awaiting_configuration:'等待接入',cancelled:'已取消'};
-    $('#main').innerHTML=title('生成任务','服务器保存的真实任务草稿；ComfyUI 工作流尚待接入。')+`<div class="notice">提交参数会创建持久化任务草稿，当前不会消耗算力或生成视频。接入工作流模板、节点映射和 Worker 后即可启用执行。</div><div class="panel"><div class="panel-heading"><h2>${can('generation.manage')?'全部任务':'我的任务'}</h2><button class="text-button" data-account-action="refresh-tasks">刷新</button></div><div class="table-wrap"><table><thead><tr><th>项目 / 任务</th><th>工作流</th><th>候选数</th><th>状态</th><th>操作</th></tr></thead><tbody>${r.items.map(j=>`<tr><td>${esc(projectById(j.project_id)?.name||j.project_id)}<div class="meta">${j.id.slice(0,8)} · ${esc(new Date(j.created_at).toLocaleString('zh-CN'))}</div></td><td>${esc(j.workflow_id)}<div class="meta">Seed ${j.parameters.seed}</div></td><td>${j.candidate_count}</td><td><span class="badge orange">${labels[j.status]||esc(j.status)}</span></td><td><button class="table-link" data-job-detail="${j.id}">查看</button>${j.status==='awaiting_configuration'&&can('generation.submit')?` <button class="table-link" data-job-cancel="${j.id}">取消</button>`:''}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">尚未创建生成任务草稿</td></tr>'}</tbody></table></div></div>`;
+    $('#main').innerHTML=title('生成任务','服务器保存的真实任务草稿；ComfyUI 工作流尚待接入。')+`<div class="notice">提交参数会创建持久化任务草稿，当前不会消耗算力或生成视频。接入工作流模板、节点映射和 Worker 后即可启用执行。</div><div class="panel"><div class="panel-heading"><h2>${can('generation.manage')?'全部任务':'我的任务'}</h2><button class="text-button" data-account-action="refresh-tasks">刷新</button></div><div class="table-wrap"><table><thead><tr><th>项目 / 任务</th><th>类型</th><th>工作流</th><th>候选数</th><th>状态</th><th>操作</th></tr></thead><tbody>${r.items.map(j=>`<tr><td>${esc(projectById(j.project_id)?.name||j.project_id)}<div class="meta">${j.id.slice(0,8)} · ${esc(new Date(j.created_at).toLocaleString('zh-CN'))}</div></td><td>${j.kind==='full'?'完整视频':j.parent_job_id?'返工抽卡':'抽卡生成'}</td><td>${esc(j.workflow_id)}<div class="meta">Seed ${j.parameters.seed}</div></td><td>${j.candidate_count}</td><td><span class="badge orange">${labels[j.status]||esc(j.status)}</span></td><td><button class="table-link" data-job-detail="${j.id}">查看</button>${j.status==='awaiting_configuration'&&can('generation.submit')?` <button class="table-link" data-job-cancel="${j.id}">取消</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">尚未创建生成任务草稿</td></tr>'}</tbody></table></div></div>`;
   } catch(e){if(sequence===viewSequence)$('#main').innerHTML=title('生成任务','')+`<div class="notice">${esc(e.message)}</div>`;}
 }
 function passwordDialog() {
@@ -119,25 +120,64 @@ function passwordDialog() {
   $('#password-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);if(f.get('new_password')!==f.get('confirm'))return inlineError(e.target,'两次输入的新密码不一致');const b=e.target.querySelector('[type=submit],.modal-footer .primary');b.disabled=true;try{await api('/auth/password',{method:'POST',body:JSON.stringify({current_password:f.get('current_password'),new_password:f.get('new_password')})});account.user=null;account.csrf='';$('#modal').close();toast('密码已更新，请重新登录');location.hash='login';render();}catch(err){inlineError(e.target,err.message);b.disabled=false;}};
 }
 function restrictLocalControls() {
-  const restrictions=[['[data-action="new"]','projects.write'],['[data-action="upload"]','assets.write'],['[data-action="submit-story"]','projects.write'],['[data-action="export"]','outputs.download'],['[data-candidate]','reviews.write']];
-  if(currentEngineering()?.status==='archived')document.querySelectorAll('#main form input,#main form textarea,#main form select,#main form button,#main [data-action="new"],#main [data-action="upload"]').forEach(el=>{el.disabled=true;el.title='工程已归档'});
+  const restrictions=[['[data-action="new"]','projects.write'],['[data-action="upload"]','assets.write'],['[data-action="submit-story"]','projects.write'],['[data-action="export"]','outputs.download'],['[data-candidate]','reviews.write'],['[data-save-candidate]','projects.write']];
+  if(currentEngineering()?.status==='archived')document.querySelectorAll('#main form input,#main form textarea,#main form select,#main form button:not([data-creation-mode]),#main [data-action="new"],#main [data-action="upload"]').forEach(el=>{el.disabled=true;el.title='工程已归档'});
   for(const [selector,permission] of restrictions) document.querySelectorAll(selector).forEach(el=>{if(!can(permission)){el.disabled=true;el.title='当前账号没有此权限';}});
   for(const [selector,permission] of [['#requirements-form','projects.write'],['#storyboard-form','projects.write'],['#review-form','reviews.write'],['#generation-form','generation.submit']]) {
-    const form=$(selector);if(form&&!can(permission)){form.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=true);const info=document.createElement('p');info.className='help';info.textContent='当前账号为只读，无此操作权限。';form.append(info);}
+    const form=$(selector);if(form&&!can(permission)){form.querySelectorAll('input,textarea,select,button:not([data-creation-mode]):not([data-save-candidate])').forEach(el=>el.disabled=true);const info=document.createElement('p');info.className='help';info.textContent='当前账号为只读，无此操作权限。';form.append(info);}
+  }
+  const candidateForm=$('#candidate-form');
+  if(candidateForm){
+    if(!can('generation.submit'))candidateForm.querySelector('[type="submit"]').disabled=true;
+    if(!can('projects.write')&&!can('generation.submit'))candidateForm.querySelectorAll('input,textarea,select,button:not([data-creation-mode])').forEach(el=>el.disabled=true);
   }
 }
 bindForms = function() {
   originalBindForms();
+  if($('#director-embed'))DirectorEmbed.mount({ownerId:account.user.id,projectId:currentProject().id});
+  const managerRoot=$('#preset-manager');
+  if(managerRoot){
+    const ownerId=account.user.id,project=currentProject();
+    PresetManager.mount({api,projectId:project.id,kind:detailTab==='抽卡预设管理'?'candidate':'storyboard',
+      canEdit:()=>currentEngineering()?.status!=='archived'&&(can('projects.write')||can('generation.submit')),
+      isCurrent:()=>account.user?.id===ownerId&&$('#preset-manager')===managerRoot,
+      snapshot:CreationModes.presetSnapshot,onChanged:CreationModes.invalidatePresets,
+      onReturn:href=>{toast('预设已保存');location.hash=href;}});
+  }
+  const reviewRoot=$('#candidate-review');
+  if(reviewRoot){
+    const ownerId=account.user.id,p=currentProject();
+    CandidateReview.mount({api,projectId:p.id,canReview:()=>can('reviews.write')&&currentEngineering()?.status!=='archived',
+      isCurrent:()=>account.user?.id===ownerId&&$('#candidate-review')===reviewRoot});
+  }
+  const candidateForm=$('#candidate-form');
+  if(candidateForm)candidateForm.onsubmit=async e=>{
+    e.preventDefault();if(!can('generation.submit')||currentEngineering()?.status==='archived')return toast('没有提交抽卡任务的权限');
+    const p=currentProject(),button=candidateForm.querySelector('button.primary');
+    try{
+      const config=CreationModes.readCandidate(new FormData(candidateForm));
+      const body=CreationModes.taskRequest(config,p);
+      body.idempotency_key=crypto.randomUUID?crypto.randomUUID():`job-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      button.disabled=true;await api('/generation/jobs',{method:'POST',body:JSON.stringify(body)});
+      toast('抽卡任务草稿已保存，等待接入 ComfyUI');location.hash='tasks';
+    }catch(error){toast(error.message);button.disabled=false;}
+  };
   const form=$('#generation-form');
   if(form) {
     const executor=form.querySelector('[name=executor]');if(executor){executor.value=account.user.display_name;executor.readOnly=true;}
     const help=form.querySelector('.help');if(help)help.textContent='任务草稿保存到本地后端，真实执行需接入 ComfyUI 工作流。';
     form.querySelector('button[type=submit],button.primary').textContent='保存到后端任务草稿';
-    form.onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),p=currentProject();if(!can('generation.submit'))return toast('没有提交生成任务的权限');const button=form.querySelector('button.primary');button.disabled=true;const body={engineering_id:p.engineering_id,project_id:p.id,workflow_id:'ref2va-v1',candidate_count:Number(f.get('count')),parameters:{prompt:f.get('prompt'),steps:Number(f.get('steps')),seed:Number(f.get('seed')),duration_seconds:10},idempotency_key:crypto.randomUUID?crypto.randomUUID():`job-${Date.now()}-${Math.random().toString(36).slice(2)}`};try{await api('/generation/jobs',{method:'POST',body:JSON.stringify(body)});toast('任务草稿已保存，等待接入 ComfyUI');location.hash='tasks';}catch(err){toast(err.message);button.disabled=false;}};
+    form.onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),p=currentProject();if(!can('generation.submit'))return toast('没有提交生成任务的权限');const button=form.querySelector('button.primary');button.disabled=true;const body={engineering_id:p.engineering_id,project_id:p.id,workflow_id:'ref2va-v1',kind:'full',candidate_count:Number(f.get('count')),parameters:{prompt:f.get('prompt'),steps:Number(f.get('steps')),seed:Number(f.get('seed')),duration_seconds:10},idempotency_key:crypto.randomUUID?crypto.randomUUID():`job-${Date.now()}-${Math.random().toString(36).slice(2)}`};try{await api('/generation/jobs',{method:'POST',body:JSON.stringify(body)});toast('任务草稿已保存，等待接入 ComfyUI');location.hash='tasks';}catch(err){toast(err.message);button.disabled=false;}};
   }
 };
 render = function() {
   const seq=++viewSequence;
+  window.EmailAdmin?.destroy();
+  window.NotificationGroups?.destroy();
+  window.RolePermissionMatrix?.destroy();
+  window.PresetManager?.destroy();
+  window.CandidateReview?.destroy();
+  window.DirectorEmbed?.destroy();
   if(account.loading){$('#main').innerHTML='<div class="empty">正在连接本地用户后端…</div>';return;}
   const key=(location.hash.slice(1).split('/')[0]||'engineerings');
   if(key==='project'){const p=projectById(location.hash.split('/')[1]);if(p)setEngineering(p.engineering_id);}
@@ -166,11 +206,14 @@ render = function() {
     if(can('projects.read')||can('engineering.manage'))visibleNav.push(['engineerings','工程管理']);
     if(can('users.manage'))visibleNav.push(['users','用户管理'],['permissions','权限配置']);
     if(can('system.manage'))visibleNav.push(['system','系统配置'],['audit','操作审计']);
+    if(can('system.manage')&&account.user.role==='admin')visibleNav.splice(visibleNav.findIndex(([id])=>id==='audit'),0,['email','邮件通知'],['notification-groups','通知分组']);
     visibleNav.push(['account','个人账号']);
     if((key==='engineerings'||key==='engineering')&&(can('projects.read')||can('engineering.manage')))$('#main').innerHTML=key==='engineering'?engineeringDetail(location.hash.split('/')[1]):engineeringIndex();
     else if(key==='users'&&can('users.manage')){$('#main').innerHTML=userManagement();loadUsers(seq);}
-    else if(key==='permissions'&&can('users.manage'))$('#main').innerHTML=adminPermissions();
+    else if(key==='permissions'&&can('users.manage')){$('#main').innerHTML=adminPermissions();RolePermissionMatrix.mount({api,getCatalog:()=>account.catalog,setCatalog:catalog=>{account.catalog=catalog;},isCurrent:()=>seq===viewSequence});}
     else if(key==='system'&&can('system.manage')){$('#main').innerHTML=adminSystem();integrationState(seq);}
+    else if(key==='email'&&can('system.manage')&&account.user.role==='admin'){$('#main').innerHTML=EmailAdmin.page();EmailAdmin.mount({api,isCurrent:()=>seq===viewSequence});}
+    else if(key==='notification-groups'&&can('system.manage')&&account.user.role==='admin'){$('#main').innerHTML=NotificationGroups.page();NotificationGroups.mount({api,isCurrent:()=>seq===viewSequence});}
     else if(key==='audit'&&can('system.manage')){$('#main').innerHTML=title('操作审计','正在读取…');adminAudit(seq);}
     else if(key==='account')$('#main').innerHTML=accountSettings();
     else $('#main').innerHTML=title('页面不可用','请使用管理后台导航访问已授权的功能。');
@@ -178,7 +221,7 @@ render = function() {
     if((key==='engineerings'||key==='engineering')&&can('projects.read'))$('#main').innerHTML=key==='engineering'?engineeringDetail(location.hash.split('/')[1]):engineeringIndex();
     else if(key==='settings'||key==='account')$('#main').innerHTML=accountSettings();
     else if(key==='tasks'){$('#main').innerHTML=title('生成任务','正在读取…');if(can('generation.read'))realTasks(seq);else $('#main').innerHTML=title('没有访问权限','当前账号不能查看生成任务。');}
-    else if(['users','permissions','system','audit'].includes(key))$('#main').innerHTML=title('此入口为创作工作台','管理功能请使用独立的管理端口访问。');
+    else if(['users','permissions','system','audit','email','notification-groups'].includes(key))$('#main').innerHTML=title('此入口为创作工作台','管理功能请使用独立的管理端口访问。');
     else {
       const needed=key==='assets'?'assets.read':key==='reviews'?'reviews.write':key==='deliveries'?'outputs.download':'projects.read';
       if(!can(needed))$('#main').innerHTML=title('没有访问权限','请联系管理员分配相应业务权限。');
@@ -188,9 +231,9 @@ render = function() {
     visibleNav=nav.filter(([id])=>id!=='settings'&&({assets:can('assets.read'),reviews:can('reviews.write'),deliveries:can('outputs.download'),tasks:can('generation.read'),projects:can('projects.read'),overview:can('projects.read')}[id]));
     if(can('projects.read'))visibleNav.unshift(['engineerings','全部工程']);
     visibleNav.push(['account','个人账号']);
-    if(!['engineerings','engineering','account','settings','users','permissions','system','audit'].includes(key)&&can('projects.read'))$('#main').insertAdjacentHTML('afterbegin',engineeringContext());
+    if(!['engineerings','engineering','account','settings','users','permissions','system','audit','email','notification-groups'].includes(key)&&can('projects.read'))$('#main').insertAdjacentHTML('afterbegin',engineeringContext());
   }
-  $('#nav').innerHTML=visibleNav.map(([id,n])=>`<a href="#${id}" class="${(key==='project'?'projects':key==='engineering'?'engineerings':key)===id?'active':''}">${icon(['users','permissions','system','audit','account'].includes(id)?'settings':id)}${n}</a>`).join('');
+  $('#nav').innerHTML=visibleNav.map(([id,n])=>`<a href="#${id}" class="${(key==='project'?'projects':key==='engineering'?'engineerings':key)===id?'active':''}">${icon(['users','permissions','system','audit','account','email','notification-groups'].includes(id)?'settings':id)}${n}</a>`).join('');
   $('#breadcrumb').textContent=(ADMIN_SURFACE?'经营管理 / ':['engineerings','engineering','account'].includes(key)?'创作平台 / ':`${currentEngineering()?.name||'创作工作台'} / `)+(key==='engineering'?(engineeringById(location.hash.split('/')[1])?.name||'工程详情'):visibleNav.find(([id])=>id===key)?.[1]||(ADMIN_SURFACE?'管理功能':'项目详情'));
   $('#profile').innerHTML=`<span class="avatar">${esc(account.user.display_name.slice(0,1))}</span><span>${esc(account.user.display_name)}<small>${esc(roleLabel(account.user.role))}</small></span>`;
   if(!ADMIN_SURFACE&&key==='projects'&&canManageEngineerings())$('.page-heading .actions')?.insertAdjacentHTML('afterbegin','<button class="btn" data-project-trash>回收站</button>');

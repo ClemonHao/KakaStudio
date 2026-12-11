@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +18,10 @@ class AccountsTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / 'test.sqlite3'
+        self.group_env = patch.dict(os.environ, {
+            'KAKA_NOTIFICATION_GROUPS_CONFIG':str(Path(self.temp.name)/'groups.yaml'),
+            'KAKA_EMAIL_CONFIG':str(Path(self.temp.name)/'email.yaml'), 'SERVERCHAN_SENDKEY':''})
+        self.group_env.start()
         self.patch = patch.object(database, 'DB_PATH', self.path)
         self.patch.start()
         self.surface_patch = patch.object(main, 'SURFACE', 'combined')
@@ -29,9 +34,18 @@ class AccountsTest(unittest.TestCase):
 
     def tearDown(self):
         self.client.__exit__(None,None,None)
+        self.group_env.stop()
         self.surface_patch.stop()
         self.patch.stop()
         self.temp.cleanup()
+
+    def test_only_director_document_allows_same_origin_framing(self):
+        director = self.client.get('/director/index.html')
+        self.assertEqual(director.status_code, 200)
+        self.assertEqual(director.headers['x-frame-options'], 'SAMEORIGIN')
+        self.assertEqual(director.headers['content-security-policy'], "frame-ancestors 'self'")
+        for path in ('/index.html', '/admin.html', '/api/health', '/director/missing.html'):
+            self.assertEqual(self.client.get(path).headers['x-frame-options'], 'DENY')
 
     def login(self, username='admin', client=None):
         client = client or self.client

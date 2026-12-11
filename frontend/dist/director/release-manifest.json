@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "sha256": {
+    "LICENSE": "c3f7e5cce681646eaa058a65a8a9d692798d7e722c10e10ee4e0833aa6ff9043",
+    "assets/index-BFStGOCy.js": "1e91acfa03837e3be452f1c8dc1a15f176f3d0b915ba76cbe48ec4ade4629e73",
+    "assets/index-DcS15rsS.css": "cf2e232553cdf1b308c90bab9fcde91ddd6a5991788dbd291fbcadf7909ba803",
+    "builtin-assets/README.md": "589fab97033b50653100dab47aeeb2a70751da9427c1efaf56edbbcf4109035f",
+    "builtin-assets/actions.glb": "40498d39662ea974b8c9f778abc1845b7d659f428b254be65184259e7f8487a9",
+    "builtin-assets/catalog.json": "5ad41fb31792566b0855e5eab5553d80fded84df1e3eff44f9d0418558d54055",
+    "builtin-assets/humanoid-generic.glb": "e9a1b788a2697b7648222cde67f773e87a400fac404b65dc587e186ba8aa8dbc",
+    "builtin-assets/scenery/column.gltf": "cf063d24014fb3caa017564944818000e021718652c266747a64bfd164a60e75",
+    "builtin-assets/scenery/cube.gltf": "01b9f5f1bb4a57dd6102489c1ff77748b33c1a8de5f8844c6e3dcc521ec8cd81",
+    "builtin-assets/scenery/pyramid.gltf": "2499fbe66a5f7fc3f910c110f496160b9abe5a336ce46e90ab9d71ca6543b576",
+    "builtin-assets/scenery/wall.gltf": "293bbfdcf2a0ead5b4ae8b4567fcd4eba18d8861c4a84bbdc03548b724f639a2",
+    "index.html": "7751ce9f2ce71087ca81c58c59f89fd46001f388bc107ae56c4fe67dd3cd8cfa"
+  }
+}

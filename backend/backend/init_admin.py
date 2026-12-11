@@ -1,5 +1,6 @@
 """Run locally once: python -m backend.init_admin. Never creates an admin via public HTTP."""
 import os
+import secrets
 import uuid
 from .database import ROOT, db, initialize, now, password_hash, audit
 
@@ -9,7 +10,7 @@ def main():
         if con.execute('SELECT 1 FROM users WHERE role="admin" AND status="active"').fetchone():
             print('管理员已存在，无需重新初始化。')
             return
-        password = 'admin'
+        password = secrets.token_urlsafe(24)
         uid = str(uuid.uuid4())
         con.execute('INSERT INTO users(id,username,display_name,password_hash,status,role,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',
                     (uid, 'admin', 'Admin', password_hash(password), 'active', 'admin', now(), now()))

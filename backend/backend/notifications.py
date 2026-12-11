@@ -1,4 +1,4 @@
-"""Transactional ServerChan outbox. Credentials never enter records or API replies."""
+"""Transactional notification outbox shared by independently delivered channels."""
 import asyncio
 import logging
 import os
@@ -18,7 +18,7 @@ def configured():
 
 
 def enqueue_status_change(con, pid, revision, before, after, project, engineering, actor):
-    if before == after or not configured():
+    if before == after:
         return
     # Same transaction as the project update: failed/rolled-back saves never notify.
     title = '卡卡工坊 · 项目状态更新'
@@ -27,37 +27,51 @@ def enqueue_status_change(con, pid, revision, before, after, project, engineerin
         f'状态：{before} → {after}', f'操作人：{actor["display_name"]}',
         f'时间（UTC）：{now()}', f'项目编号：{pid}',
     ])
-    con.execute('''INSERT OR IGNORE INTO notification_outbox
-        (id,event_key,project_id,title,body,created_at) VALUES (?,?,?,?,?,?)''',
-        (str(uuid.uuid4()), f'project.status:{pid}:{revision}', pid, title, body, now()))
+    event_key=f'project.status:{pid}:{revision}'
+    from .notification_groups import enqueue_engineering_groups
+    if enqueue_engineering_groups(con,event_key,pid,dict(engineering).get('id',''),title,body):
+        return
+    if configured():
+        con.execute('''INSERT OR IGNORE INTO notification_outbox
+            (id,event_key,project_id,title,body,created_at) VALUES (?,?,?,?,?,?)''',
+            (str(uuid.uuid4()), event_key, pid, title, body, now()))
+    from .email_notifications import configured_settings, enqueue_email
+    settings,_=configured_settings()
+    if settings:
+        enqueue_email(con,settings,event_key,pid,title,body)
 
 
-def claim_next():
+def claim_next(channel='serverchan'):
     stamp = time.time()
     with db(write=True) as con:
-        # A dead sender might already have reached ServerChan. Do not blindly replay.
+        # A dead sender might already have reached its provider. Do not blindly replay.
         con.execute("""UPDATE notification_outbox SET status='uncertain',
-            last_error='发送服务中断，结果待核实' WHERE status='sending' AND lease_until<?""", (stamp,))
+            last_error='发送服务中断，结果待核实' WHERE channel=? AND status='sending' AND lease_until<?""", (channel,stamp))
         row = con.execute("""SELECT * FROM notification_outbox
-            WHERE status IN ('pending','retry') AND available_at<=?
-            ORDER BY created_at,id LIMIT 1""", (stamp,)).fetchone()
+            WHERE channel=? AND status IN ('pending','retry') AND available_at<=?
+            ORDER BY created_at,id LIMIT 1""", (channel,stamp)).fetchone()
         if not row:
             return None
         con.execute("""UPDATE notification_outbox SET status='sending',
-            attempts=attempts+1,lease_until=? WHERE id=?""", (stamp + 60, row['id']))
+            attempts=attempts+1,lease_until=? WHERE id=?""", (stamp + (300 if channel.endswith('email') else 60), row['id']))
         return {**dict(row), 'attempts': row['attempts'] + 1}
 
 
-def finish(item, status, error=''):
+def finish(item, status, error='', *, retry_seconds=30, mock_message=None):
+    import json
     with db(write=True) as con:
-        con.execute('''UPDATE notification_outbox SET status=?,last_error=?,
-            available_at=?,lease_until=0,sent_at=? WHERE id=? AND status='sending' ''',
-            (status, error, time.time() + 30 * item['attempts'],
-             now() if status == 'sent' else None, item['id']))
+        result=con.execute('''UPDATE notification_outbox SET status=?,last_error=?,
+            available_at=?,lease_until=0,sent_at=? WHERE id=? AND status='sending' AND attempts=?''',
+            (status, error, time.time() + retry_seconds * item['attempts'],
+             now() if status in ('sent','mock_sent') else None, item['id'],item['attempts']))
+        if result.rowcount and mock_message is not None:
+            table='notification_group_mock' if item.get('group_id') else 'notification_email_mock'
+            con.execute('INSERT OR IGNORE INTO '+table+' VALUES (?,?,?)',
+                        (item['id'],json.dumps(mock_message,ensure_ascii=False),now()))
 
 
-async def deliver(client, item):
-    key = os.getenv('SERVERCHAN_SENDKEY', '')
+async def deliver(client, item, sendkey=None):
+    key = sendkey if sendkey is not None else os.getenv('SERVERCHAN_SENDKEY', '')
     status, error = 'failed', ''
     try:
         response = await client.post(f'https://sctapi.ftqq.com/{key}.send',
@@ -101,9 +115,18 @@ async def notification_worker():
                     item = await asyncio.to_thread(claim_next)
                     if item:
                         await deliver(client, item)
-                        continue
             except Exception:
-                log.warning('微信通知后台暂不可用，将稍后继续处理')
+                log.warning('Server酱通知后台暂不可用，将稍后继续处理')
+            try:
+                from .email_notifications import process_email_once
+                await process_email_once()
+            except Exception:
+                log.warning('邮件通知后台暂不可用，将稍后继续处理')
+            try:
+                from .notification_groups import process_group_once
+                await process_group_once(client)
+            except Exception:
+                log.warning('分组通知后台暂不可用，将稍后继续处理')
             await asyncio.sleep(2)
 
 
@@ -117,7 +140,7 @@ def install_routes(app, require):
                 # Global integration diagnostics are not a route around project scope.
                 return {'configured': configured(), 'counts': {}, 'items': []}
             counts = {r['status']: r['count'] for r in con.execute(
-                'SELECT status,COUNT(*) AS count FROM notification_outbox GROUP BY status')}
+                "SELECT status,COUNT(*) AS count FROM notification_outbox WHERE channel='serverchan' GROUP BY status")}
             rows = con.execute('''SELECT id,project_id,title,status,attempts,last_error,created_at,sent_at
-                FROM notification_outbox ORDER BY created_at DESC,id DESC LIMIT 20''').fetchall()
+                FROM notification_outbox WHERE channel='serverchan' ORDER BY created_at DESC,id DESC LIMIT 20''').fetchall()
         return {'configured': configured(), 'counts': counts, 'items': [dict(r) for r in rows]}

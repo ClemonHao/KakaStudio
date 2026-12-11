@@ -98,7 +98,7 @@ def eligible_owner(con, user_id):
     if user_id is None:
         return ''
     user=con.execute('SELECT * FROM users WHERE id=?',(user_id,)).fetchone()
-    if not user or user['status']!='active' or 'engineering.owner' not in public_user(user)['permissions']:
+    if not user or user['status']!='active' or 'engineering.owner' not in public_user(user,con)['permissions']:
         raise HTTPException(422,'只能指定已注册、已启用且具有负责人资格的用户')
     return user['display_name']
 
@@ -187,7 +187,7 @@ def install_routes(app, current, require):
     def owner_candidates(user=Depends(engineering_admin)):
         with db() as con:
             users=con.execute('SELECT * FROM users WHERE status="active" ORDER BY display_name,username').fetchall()
-            return {'items':[{k:row[k] for k in ['id','username','display_name','role']} for row in users if 'engineering.owner' in public_user(row)['permissions']]}
+            return {'items':[{k:row[k] for k in ['id','username','display_name','role']} for row in users if 'engineering.owner' in public_user(row,con)['permissions']]}
 
     @app.post('/api/engineering-projects', status_code=201, tags=['Engineering'])
     def create_engineering(data: EngineeringInput, user=Depends(engineering_admin)):
