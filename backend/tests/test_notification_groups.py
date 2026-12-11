@@ -150,11 +150,19 @@ class NotificationGroupsTest(unittest.TestCase):
         self.create(channels=['dingtalk'], enabled=False)
         endpoint='/api/notifications/delivery-test'
         self.assertEqual(self.client.post(endpoint).status_code,403)
-        response=self.client.post(endpoint,headers=self.headers)
-        self.assertEqual(response.status_code,202,response.text)
-        self.assertEqual(response.json(),{'queued':3,'mock':3,'unavailable':0})
+        request_id='513ee052-8050-4931-8d34-51eb64d45c86'
+        headers={**self.headers,'Idempotency-Key':request_id}
+        status_url=endpoint+'/'+request_id
+        self.assertEqual(self.client.get(status_url,headers=self.headers).status_code,404)
+        # Simulate a lost response: the server executes the first POST, but the client recovers via GET.
+        self.assertEqual(self.client.post(endpoint,headers=headers).status_code,202)
+        recovered=self.client.get(status_url,headers=self.headers).json()
+        self.assertEqual(recovered,{'queued':3,'mock':3,'unavailable':0,'statuses':{'pending':3},'request_id':request_id})
+        self.assertEqual(self.client.post(endpoint,headers=headers).json(),recovered)
+        self.assertEqual(len(self.rows()),3)
         self.assertEqual(self.client.post(endpoint,headers=self.headers).status_code,429)
         self.drain()
+        self.assertEqual(self.client.get(status_url,headers=self.headers).json()['statuses']['mock_sent'],2)
         self.assertEqual({r['channel'] for r in self.rows()}, {'group_dingtalk','group_wechat','email'})
         self.assertTrue(all(r['status']=='mock_sent' for r in self.rows() if r['group_id']))
 

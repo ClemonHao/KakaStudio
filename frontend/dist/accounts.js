@@ -23,6 +23,97 @@ async function api(path, options={}) {
   }
   return data;
 }
+const pendingDeliveryRequests=new Map();
+
+function newDeliveryRequestId(){
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;
+  bytes[8]=(bytes[8]&63)|128;
+  const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
+
+function rememberDelivery(storageKey,requestId){
+  if(requestId)pendingDeliveryRequests.set(storageKey,requestId);
+  else pendingDeliveryRequests.delete(storageKey);
+  try{
+    if(requestId)sessionStorage.setItem(storageKey,requestId);
+    else sessionStorage.removeItem(storageKey);
+  }catch{/* In-memory recovery remains available. */}
+}
+
+async function deliveryApi(path,options={}){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),10000);
+  try{return await api(path,{...options,signal:controller.signal,cache:'no-store'});}
+  finally{clearTimeout(timer);}
+}
+
+function showDeliveryStatus(result){
+  const states=result.statuses||{};
+  const labels={sent:'接口已接受',mock_sent:'模拟成功',pending:'排队中',sending:'发送中',retry:'等待重试',failed:'失败',uncertain:'结果待核实'};
+  const counts=Object.entries(states).map(([key,count])=>`${labels[key]||key} ${count}`).join(' · ');
+  const message=`已入队 ${result.queued} 条${counts?' · '+counts:''}${result.unavailable?' · 配置不可用 '+result.unavailable+' 条':''}`;
+  const status=$('#delivery-notification-status');
+  if(status){status.textContent=message;status.hidden=false;}
+  return message;
+}
+
+async function sendDeliveryNotification(button){
+  if(button.disabled||!account.user)return;
+  const storageKey='kaka.delivery.pending.'+account.user.id;
+  let requestId=pendingDeliveryRequests.get(storageKey);
+  try{requestId=requestId||sessionStorage.getItem(storageKey);}catch{/* Storage may be unavailable. */}
+  const recovering=Boolean(requestId);
+  if(!recovering&&!confirm('向所有已添加的收件人发送任务完成通知？此操作也包含未启用测试通知的收件人。'))return;
+  requestId=requestId||newDeliveryRequestId();
+  rememberDelivery(storageKey,requestId);
+  const endpoint='/notifications/delivery-test';
+  const lookup=()=>deliveryApi(endpoint+'/'+encodeURIComponent(requestId));
+  const submit=()=>deliveryApi(endpoint,{method:'POST',headers:{'Idempotency-Key':requestId}});
+  const definitive=error=>error.status>=400&&error.status<500;
+  button.disabled=true;
+  try{
+    let result;
+    if(recovering){
+      try{result=await lookup();}
+      catch(error){if(error.status!==404)throw error;}
+    }
+    if(!result){
+      try{result=await submit();}
+      catch(error){
+        if(definitive(error))throw error;
+        console.warn('Delivery notification response interrupted',requestId,error.name);
+        await new Promise(resolve=>setTimeout(resolve,700));
+        try{result=await lookup();}
+        catch(lookupError){
+          if(lookupError.status!==404)throw lookupError;
+          result=await submit(); // Same key even if the first request is still running.
+        }
+      }
+    }
+    rememberDelivery(storageKey,null);
+    button.textContent='发送通知';
+    toast(showDeliveryStatus(result));
+    if(result.statuses?.pending||result.statuses?.sending||result.statuses?.retry){
+      setTimeout(async()=>{
+        if(!button.isConnected)return;
+        try{const latest=await lookup();if(button.isConnected)showDeliveryStatus(latest);}
+        catch(error){console.warn('Delivery notification status lookup failed',requestId,error.name);}
+      },2500);
+    }
+  }catch(error){
+    if(definitive(error)&&error.status!==404){
+      rememberDelivery(storageKey,null);
+      button.textContent='发送通知';toast(error.message);
+    }else{
+      button.textContent='查询发送状态';
+      toast('暂时无法确认是否已入队。请点击「查询发送状态」，系统会复用本次请求。');
+      console.warn('Delivery notification status uncertain',requestId,error.name,error.status||'network');
+    }
+  }finally{button.disabled=false;}
+}
+
 async function refreshAccount() {
   const r = await fetch('/api/auth/me', {credentials:'same-origin'});
   if (r.status===401) { account.user=null; account.csrf=''; clearPortfolioView(); return; }
@@ -248,15 +339,7 @@ document.addEventListener('click',async e=>{
   if(b.dataset.editUser)return editUser(b.dataset.editUser);
   try {
     switch(b.dataset.accountAction){
-      case 'delivery-test': {
-        if(b.disabled||!confirm('向所有已添加的收件人发送任务完成通知？此操作也包含未启用测试通知的收件人。'))break;
-        b.disabled=true;
-        try{
-          const result=await api('/notifications/delivery-test',{method:'POST'});
-          toast(`已加入队列 ${result.queued} 条（含 Mock ${result.mock} 条）${result.unavailable?`，${result.unavailable} 条接收配置不可用`:''}。`);
-        }finally{b.disabled=false;}
-        break;
-      }
+      case 'delivery-test': await sendDeliveryNotification(b);break;
       case 'refresh-users':case 'refresh-tasks':render();break;
       case 'logout':await projectSyncChain;await api('/auth/logout',{method:'POST'});account.user=null;account.csrf='';clearPortfolioView();location.hash='login';render();break;
       case 'password':passwordDialog();break;

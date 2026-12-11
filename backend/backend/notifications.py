@@ -1,5 +1,7 @@
 """Transactional notification outbox shared by independently delivered channels."""
 import asyncio
+import hashlib
+import sqlite3
 import logging
 import os
 import re
@@ -12,13 +14,14 @@ import httpx
 from .database import audit, db, now
 
 log = logging.getLogger(__name__)
+delivery_log = logging.getLogger('uvicorn.error')
 
 DELIVERY_LINK = "https://tightly-outgrow-tactics.ngrok-free.dev"
 DELIVERY_TITLE = "卡卡工坊任务通知"
 DELIVERY_BODY = f"队列中任务已完成，快去看看吧\n\n{DELIVERY_LINK}"
 
 def is_delivery_broadcast(event_key):
-    return event_key.startswith(("delivery-test:", "group:delivery-test:"))
+    return event_key.startswith(("delivery-test:", "group:delivery-test:", "email:delivery-test:"))
 
 
 def serverchan_endpoint(key):
@@ -92,6 +95,41 @@ def finish(item, status, error='', *, retry_seconds=30, mock_message=None):
             table='notification_group_mock' if item.get('group_id') else 'notification_email_mock'
             con.execute('INSERT OR IGNORE INTO '+table+' VALUES (?,?,?)',
                         (item['id'],json.dumps(mock_message,ensure_ascii=False),now()))
+
+    if result.rowcount and is_delivery_broadcast(item['event_key']):
+        delivery_log.info('Delivery notification result event=%s channel=%s status=%s attempts=%s',
+                          broadcast_id(item['event_key']),item['channel'],status,item['attempts'])
+
+
+def broadcast_id(event):
+    parts=event.split('delivery-test:',1)[1].split(':')
+    return parts[1] if len(parts[0])==64 and len(parts)>1 else parts[0]
+
+
+def delivery_event(user,request_id):
+    owner=hashlib.sha256(user['id'].encode()).hexdigest()
+    return f'delivery-test:{owner}:{request_id}'
+
+
+def delivery_batch_status(con,event):
+    batch=con.execute('SELECT id FROM notification_batches WHERE event_key=?',(event,)).fetchone()
+    if batch is None:
+        return None
+    email_prefix='email:'+event+':'
+    rows=con.execute("""SELECT status,transport,COUNT(*) AS count FROM notification_outbox
+        WHERE batch_id=? OR event_key=? OR substr(event_key,1,?)=?
+        GROUP BY status,transport""",(batch['id'],event,len(email_prefix),email_prefix))
+    counts={}
+    result={'queued':0,'mock':0,'unavailable':0,'statuses':counts,'request_id':broadcast_id(event)}
+    for row in rows:
+        count=row['count']
+        if row['transport']=='unavailable':
+            result['unavailable']+=count
+            continue
+        result['queued']+=count
+        result['mock']+=count if row['transport']=='mock' else 0
+        counts[row['status']]=counts.get(row['status'],0)+count
+    return result
 
 
 def max_notification_body(body,url):
@@ -182,41 +220,67 @@ async def notification_worker():
             await asyncio.sleep(2)
 
 
+def queue_delivery_notification(user,request_id):
+    from fastapi import HTTPException
+    from .notification_groups import enqueue_groups
+    from .notification_group_config import ConfigurationUnavailable, load_document, people_mode
+
+    event=delivery_event(user,request_id)
+    with db(write=True) as con:
+        existing=delivery_batch_status(con,event)
+        if existing is not None:
+            return existing,True
+        recent=con.execute("""SELECT 1 FROM notification_batches
+            WHERE event_key LIKE 'delivery-test:%'
+            AND julianday(created_at) > julianday('now','-60 seconds') LIMIT 1""").fetchone()
+        if recent:
+            raise HTTPException(429,'测试通知每分钟最多发送一次，请稍后再试。')
+        try:
+            path,document,_=load_document()
+        except ConfigurationUnavailable:
+            raise HTTPException(503,'通知分组配置暂不可用，请联系管理员。') from None
+        use_people=people_mode()
+        result=enqueue_groups(con,path,[g for g in document.groups if g.id.startswith('person-')==use_people],
+                              event,'',DELIVERY_TITLE,DELIVERY_BODY,strict=False,include_disabled=use_people)
+        if not use_people:
+            enqueue_global_notifications(con,event,'',DELIVERY_TITLE,DELIVERY_BODY)
+        status=delivery_batch_status(con,event)
+        if not status['queued']:
+            raise HTTPException(409,'没有可用通知渠道，请联系管理员配置。')
+        audit(con,user['id'],'notification.delivery_test',result['batch_id'],
+              {k:status[k] for k in ('queued','mock','unavailable','request_id')})
+        return status,False
+
+
 def install_routes(app, require):
-    from fastapi import Depends, HTTPException
+    from fastapi import Depends, Header, HTTPException
+
+    @app.get('/api/notifications/delivery-test/{request_id}', tags=['Notifications'])
+    def delivery_status(request_id:uuid.UUID,user=Depends(require('outputs.download'))):
+        with db() as con:
+            result=delivery_batch_status(con,delivery_event(user,request_id))
+        delivery_log.info('Delivery notification lookup request=%s found=%s',request_id,result is not None)
+        if result is None:
+            raise HTTPException(404,'尚未找到通知批次')
+        return result
 
     @app.post('/api/notifications/delivery-test', status_code=202, tags=['Notifications'])
-    def delivery_test(user=Depends(require('outputs.download'))):
-        from .notification_groups import enqueue_groups
-        from .notification_group_config import ConfigurationUnavailable, load_document, people_mode
-
-        title,body=DELIVERY_TITLE,DELIVERY_BODY
-        with db(write=True) as con:
-            recent=con.execute("""SELECT 1 FROM notification_batches
-                WHERE event_key LIKE 'delivery-test:%'
-                AND julianday(created_at) > julianday('now','-60 seconds') LIMIT 1""").fetchone()
-            if recent:
-                raise HTTPException(429,'测试通知每分钟最多发送一次，请稍后再试。')
-            try:
-                path,document,_=load_document()
-            except ConfigurationUnavailable:
-                raise HTTPException(503,'通知分组配置暂不可用，请联系管理员。') from None
-            event='delivery-test:'+uuid.uuid4().hex
-            result=enqueue_groups(con,path,[g for g in document.groups if g.id.startswith('person-')==people_mode()],
-                                  event,'',title,body,strict=False,include_disabled=people_mode())
-            deliveries=result['deliveries']
-            skipped=sum(d['mode']=='unavailable' for d in deliveries)
-            mock=sum(d['mode']=='mock' for d in deliveries)
-            count=len(deliveries)-skipped
-            if not people_mode():
-                count+=enqueue_global_notifications(con,event,'',title,body)
-            mock+=con.execute("SELECT COUNT(*) FROM notification_outbox WHERE event_key LIKE ? AND transport='mock'",
-                              ('email:'+event+':%',)).fetchone()[0]
-            if not count:
-                raise HTTPException(409,'没有可用通知渠道，请联系管理员配置。')
-            audit(con,user['id'],'notification.delivery_test',result['batch_id'],
-                  {'queued':count,'mock':mock,'unavailable':skipped})
-            return {'queued':count,'mock':mock,'unavailable':skipped}
+    def delivery_test(user=Depends(require('outputs.download')),
+                      idempotency_key:uuid.UUID|None=Header(default=None)):
+        request_id=idempotency_key or uuid.uuid4()
+        delivery_log.info('Delivery notification received request=%s',request_id)
+        try:
+            result,replayed=queue_delivery_notification(user,request_id)
+        except HTTPException as error:
+            delivery_log.warning('Delivery notification rejected request=%s http=%s',request_id,error.status_code)
+            raise
+        except sqlite3.Error as error:
+            delivery_log.error('Delivery notification database failure request=%s error_type=%s',
+                               request_id,type(error).__name__)
+            raise HTTPException(503,'通知队列暂不可用，请稍后查询发送状态') from None
+        delivery_log.info('Delivery notification committed request=%s replayed=%s queued=%s unavailable=%s',
+                          request_id,replayed,result['queued'],result['unavailable'])
+        return result
 
     @app.get('/api/integrations/serverchan/status', tags=['Notifications'])
     def notification_status(user=Depends(require('system.manage'))):
