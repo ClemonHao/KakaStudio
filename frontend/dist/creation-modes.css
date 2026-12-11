@@ -74,3 +74,12 @@
 .project-production-info .status-line{gap:20px}
 .project-production-info .status-line>span:first-child{color:var(--muted);flex-shrink:0}
 .project-production-info .status-line>span:last-child{text-align:right;overflow-wrap:anywhere;min-width:0}
+
+/* Flat, compact selects scoped to storyboard and candidate editors. */
+.creation-editor select{appearance:none;-webkit-appearance:none;align-self:flex-start;width:100%;max-width:320px;min-height:40px;padding:9px 36px 9px 12px;border:1px solid var(--line);border-radius:5px;background-color:#fff;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 7 5 5 5-5' fill='none' stroke='%23576d83' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:18px;box-shadow:none;font:inherit;font-size:12px;line-height:1.5;color:#607789;cursor:pointer;text-overflow:ellipsis}
+.creation-editor select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.creation-editor select:disabled{cursor:default;background-color:#f5f7fa;color:var(--muted)}
+.creation-editor .creation-selection-row{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-end}
+.creation-selection-row>.field{flex:0 1 320px;max-width:100%}
+.creation-selection-row>.creation-preset-action{flex:1 1 260px;flex-wrap:wrap}
+@media(max-width:680px){.creation-editor select{max-width:100%;align-self:stretch;min-height:48px;font-size:16px}.creation-selection-row>.field{flex:1 1 100%}}
