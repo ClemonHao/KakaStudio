@@ -1,5 +1,25 @@
 # Ubuntu 24.04：公网 IP 创作端 + SSH 管理端
 
+## 临时直接运行（当前速度测试）
+
+在仓库根目录执行：
+
+```bash
+git pull --ff-only
+git submodule update --init --recursive
+bash start.sh --install
+```
+
+首次使用 `--install` 创建 backend/.venv 并安装锁定依赖，然后检查资源和端口、初始化随机管理员并启动。已有管理员保持不变。以后直接 `bash start.sh`；依赖更新时再加 `--install`。需要 Python 3.12+ 和 venv，无需 Node。
+
+默认前台运行 0.0.0.0:4173，同一服务提供前端页面和业务 API。不启动 4174 管理端、4175 GPU 管理、Agent 或 Worker；共享依赖子模块仍须存在。Ctrl+C 停止，退出 SSH 后不保证继续运行。首次凭证见 backend/.local/bootstrap-admin.txt。
+
+`bash start.sh --check` 仅检查，不安装、不创建账号、不启动。修改端口：`bash start.sh --port 4183`；仅本机监听：`bash start.sh --host 127.0.0.1`。端口被占用时退出，不会终止旧进程。
+
+脚本继承当前环境变量及应用默认外部配置，不读取 systemd 的 /etc/kaka-studio/server.env。即使之前导出 KAKA_SURFACE=gpu，也强制使用业务模式。HTTP 默认 KAKA_SECURE_COOKIE=0；显式设为 1 时仅适用于 HTTPS。
+
+公网测试须在云安全组临时允许所选端口，建议限制来源 IP。访问 http://服务器公网IP:4173/；HTTP 不加密登录信息。测试结束关闭临时规则。下方 systemd / Nginx 步骤可暂时跳过。
+
 适用本次目标：x86_64、2 核、2GB 内存、Python 3.12、无域名、不迁移账号。部署到 `/srv/kakastudio`，不使用 `~/KakaStudio` 内的虚拟环境。服务器无需 Node 或 GPU：已构建的导演台及内置模型随 `frontend/dist/director` 发布，3D 渲染与 PNG 导出在访问者浏览器执行。当前阶段不运行 ComfyUI、4175 或 GPU Agent。
 
 ## 1. 系统依赖与干净发布目录
