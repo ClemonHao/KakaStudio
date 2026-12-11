@@ -86,7 +86,7 @@ function accountSettings() {
   return title('个人账号','查看个人资料和已分配权限，管理登录密码。')+`<div class="panel"><div class="panel-heading"><h2>${esc(u.display_name)}</h2><span class="badge teal">${esc(roleLabel(u.role))}</span></div><div class="detail-body"><p>@${esc(u.username)} · ${u.permission_mode==='custom'?'自定义权限':'跟随角色权限'}</p><div class="permission-tags">${u.permissions.map(x=>`<span class="badge">${esc(account.catalog.permissions[x]||x)}</span>`).join('')||'暂无业务权限'}</div><button class="btn" data-account-action="password">修改密码</button></div></div>`;
 }
 function adminSystem() {
-  return title('系统配置','查看后端、Server酱通知与视频生成服务接入状态。')+`<div class="panel"><div class="panel-heading"><h2>Server酱 · 微信 / 手机通知</h2></div><div class="detail-body"><div id="notification-state">正在读取通知状态…</div><p class="help">视频项目状态变化后异步通知。仅编辑名称、内容或进度不会重复推送。密钥由服务器保存。</p></div></div><div class="panel"><div class="panel-heading"><h2>后端与 ComfyUI 接入</h2><span class="badge">本地管理端</span></div><div class="detail-body"><div id="integration-state">正在读取连接状态…</div><p class="help">账号、权限和任务草稿已保存到 SQLite。ComfyUI 的真实执行仍需导入工作流与节点映射。</p><div class="inline-buttons"><a class="btn" href="/api/docs" target="_blank" rel="noopener">API 接口文档</a></div></div></div><div class="notice">服务地址等配置由服务器环境变量管理。当前页面仅展示接入状态，不会启动视频生成。</div>`;
+  return title('系统配置','查看后端与视频生成服务的接入状态。')+`<div class="panel"><div class="panel-heading"><h2>后端与 ComfyUI 接入</h2><span class="badge">本地管理端</span></div><div class="detail-body"><div id="integration-state">正在读取连接状态…</div><p class="help">账号、权限和任务草稿已保存到 SQLite。ComfyUI 的真实执行仍需导入工作流与节点映射。</p><div class="inline-buttons"><a class="btn" href="/api/docs" target="_blank" rel="noopener">API 接口文档</a></div></div></div><div class="notice">服务地址等配置由服务器环境变量管理。当前页面仅展示接入状态，不会启动视频生成。</div>`;
 }
 function adminPermissions() {
   return title('权限配置','默认只读；进入修改模式后，点击角色组权限块自动保存。',`<a class="btn" href="#users">配置成员个人权限</a>`)+RolePermissionMatrix.render(account.catalog);
@@ -96,17 +96,8 @@ async function adminAudit(sequence) {
   try {const r=await api('/audit');if(sequence!==viewSequence)return;$('#main').innerHTML=title('操作审计','查询最近 100 条账号、权限和任务操作记录。',btn('刷新','data-account-action="refresh-users"'))+`<div class="panel"><div class="table-wrap"><table><thead><tr><th>操作</th><th>操作人</th><th>时间</th><th>对象</th></tr></thead><tbody>${r.items.map(a=>`<tr><td>${esc(a.action)}</td><td>${esc(a.actor_name||'申请人')}</td><td>${esc(new Date(a.created_at).toLocaleString('zh-CN'))}</td><td>${esc(a.target||'—')}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">暂无审计记录</td></tr>'}</tbody></table></div></div>`;}catch(e){if(sequence===viewSequence)$('#main').innerHTML=title('操作审计',e.message);}
 }
 async function integrationState(sequence) {
-  notificationState(sequence);
   try {const s=await api('/integrations/comfyui/status');if(sequence!==viewSequence||!$('#integration-state'))return;$('#integration-state').innerHTML=`<span class="badge teal">用户后端已连接</span> <span class="badge ${s.reachable?'teal':'orange'}">ComfyUI ${s.reachable?'可连接':'待接入'}</span><p style="margin-top:14px;font-size:13px">${esc(s.message)}</p>`;}
   catch(e){if($('#integration-state'))$('#integration-state').textContent=e.message;}
-}
-async function notificationState(sequence) {
-  try {
-    const s=await api('/integrations/serverchan/status');
-    if(sequence!==viewSequence||!$('#notification-state'))return;
-    const labels={pending:'待发送',sending:'发送中',retry:'等待重试',sent:'接口已接受',failed:'发送失败',uncertain:'结果待核实'};
-    $('#notification-state').innerHTML=`<span class="badge ${s.configured?'teal':'orange'}">${s.configured?'已启用':'未配置'}</span><p class="help">${Object.entries(s.counts).map(([key,count])=>`${esc(labels[key]||key)} ${Number(count)}`).join(' · ')||'暂无状态变更通知'}</p>`+(s.items.length?`<div class="table-wrap"><table><thead><tr><th>项目</th><th>通知状态</th><th>时间</th><th>说明</th></tr></thead><tbody>${s.items.map(n=>`<tr><td>${esc(n.project_id)}</td><td>${esc(labels[n.status]||n.status)}</td><td>${esc(new Date(n.created_at).toLocaleString('zh-CN'))}</td><td>${esc(n.last_error||'—')}</td></tr>`).join('')}</tbody></table></div>`:'');
-  } catch(e) {if(sequence===viewSequence&&$('#notification-state'))$('#notification-state').textContent=e.message;}
 }
 async function realTasks(sequence) {
   try {
@@ -258,7 +249,7 @@ document.addEventListener('click',async e=>{
   try {
     switch(b.dataset.accountAction){
       case 'delivery-test': {
-        if(b.disabled||!confirm('向所有已启用的通知渠道发送一条测试消息？'))break;
+        if(b.disabled||!confirm('向所有已添加的收件人发送任务完成通知？此操作也包含未启用测试通知的收件人。'))break;
         b.disabled=true;
         try{
           const result=await api('/notifications/delivery-test',{method:'POST'});

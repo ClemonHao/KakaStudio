@@ -106,6 +106,10 @@ class NotificationGroupsTest(unittest.TestCase):
             self.assertEqual(self.client.put(endpoint,headers=self.headers,json={'revision':stamp,'url':''}).status_code,409)
             self.assertEqual(self.update(person,name='甲方').status_code,200)
             self.assertEqual(self.listing()['max_button_url'],url)
+            toggle=self.client.patch('/api/notification-people/'+person['id'],headers=self.headers,
+                                     json={'revision':self.listing()['revision'],'enabled':False})
+            self.assertEqual(toggle.status_code,200,toggle.text)
+            self.assertEqual(self.send([person['id']]).status_code,503)
             result=self.client.post('/api/notifications/delivery-test',headers=self.headers)
             self.assertEqual(result.status_code,202,result.text)
             messages={}
@@ -114,11 +118,18 @@ class NotificationGroupsTest(unittest.TestCase):
                 return httpx.Response(200,json={'code':0})
             self.drain(handler=provider)
             mobile=messages['123.max.ft07.com']
+            self.assertTrue(mobile.startswith('队列中任务已完成，快去看看吧'))
             target=mobile.split('[打开卡卡工坊](',1)[1].removesuffix(')')
             parts=urlsplit(target)
-            self.assertEqual(parts.fragment,'deliveries')
-            self.assertEqual(parse_qs(parts.query),{'from':['max'],'sc.style':['primary'],'sc.button':['1'],'sc.icon':['link']})
+            self.assertEqual(parts.hostname,'tightly-outgrow-tactics.ngrok-free.dev')
+            self.assertEqual(parse_qs(parts.query),{'sc.style':['primary'],'sc.button':['1'],'sc.icon':['link']})
+            self.assertTrue(messages['sctapi.ftqq.com'].endswith(notifications.DELIVERY_LINK))
             self.assertNotIn('打开卡卡工坊',messages['sctapi.ftqq.com'])
+            self.assertTrue(all(row['title']==notifications.DELIVERY_TITLE for row in self.rows()))
+            deleted=self.client.delete('/api/notification-people/'+person['id'],headers=self.headers,
+                                       params={'revision':self.listing()['revision']})
+            self.assertEqual(deleted.status_code,200,deleted.text)
+            self.assertEqual(self.listing()['items'],[])
 
     def test_people_mode_sends_only_to_selected_people(self):
         legacy=self.create(name='旧分组',channels=['dingtalk'])

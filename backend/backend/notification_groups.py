@@ -16,7 +16,7 @@ from .email_configuration import (ConfigurationConflict, ConfigurationUnavailabl
     config_path, parse_document, read_document)
 from .notification_group_config import (GroupUpdate, InvalidGroupConfiguration,
     load_document, public_document, public_group, save_group, serverchan_destinations, dingtalk_credentials, people_mode,
-    MaxButtonUpdate, save_max_button)
+    MaxButtonUpdate, save_max_button, change_person)
 
 log=logging.getLogger(__name__)
 
@@ -81,7 +81,7 @@ def batch_result(con,batch):
             'deliveries':[dict(r) for r in rows],'status':'accepted'}
 
 
-def enqueue_groups(con,path,groups,event_key,project_id,title,body,force_mock=False,scenario='success',strict=True):
+def enqueue_groups(con,path,groups,event_key,project_id,title,body,force_mock=False,scenario='success',strict=True,include_disabled=False):
     payload_hash=digest({'group_ids':sorted(g.id for g in groups),'title':title,'body':body,
                          'force_mock':force_mock,'scenario':scenario})
     existing=con.execute('SELECT * FROM notification_batches WHERE event_key=?',(event_key,)).fetchone()
@@ -90,7 +90,7 @@ def enqueue_groups(con,path,groups,event_key,project_id,title,body,force_mock=Fa
         return batch_result(con,existing['id'])
     planned=[]
     for group in groups:
-        if not group.enabled:
+        if not group.enabled and not include_disabled:
             if strict:raise GroupUnavailable('group_disabled')
             continue
         for channel in group.channels:
@@ -131,14 +131,14 @@ def enqueue_engineering_groups(con,event_key,project_id,engineering_id,title,bod
 
 
 async def process_group_channel(client,channel):
-    from .notifications import claim_next, finish, deliver, max_notification_body
+    from .notifications import claim_next, finish, deliver, max_notification_body, is_delivery_broadcast, DELIVERY_LINK
     item=await asyncio.to_thread(claim_next,'group_'+channel)
     if not item:return False
     try:
         path,document,_=await asyncio.to_thread(load_document)
         group=next((g for g in document.groups if g.id==item['group_id']),None)
         destination_channel='mobile' if channel=='wechat' and item['transport']=='serverchan_max' else channel
-        if not group or group.id.startswith('person-')!=people_mode() or not group.enabled or destination_channel not in group.channels:
+        if not group or group.id.startswith('person-')!=people_mode() or (not group.enabled and not (people_mode() and is_delivery_broadcast(item['event_key']))) or destination_channel not in group.channels:
             await asyncio.to_thread(finish,item,'failed','group_disabled_or_channel_removed');return True
         targets=await asyncio.to_thread(destinations,path,group,destination_channel,bool(item['force_mock']))
         target=next((t for t in targets if t['target_id']==item['target_id']),None)
@@ -157,7 +157,11 @@ async def process_group_channel(client,channel):
         elif scenario=='fail_always' or (scenario=='fail_once' and item['attempts']==1):
             status,error=('retry' if item['attempts']<3 else 'failed'),'mock_connection_failure'
         else:status,error='mock_sent',''
-        capture={'mock':True,'channel':channel,'title':item['title'],'body':max_notification_body(item['body'],document.max_button_url) if channel=='mobile' else item['body'],
+        preview=item['body']
+        if channel=='mobile':
+            preview=(max_notification_body(preview.removesuffix('\n\n'+DELIVERY_LINK),DELIVERY_LINK)
+                     if is_delivery_broadcast(item['event_key']) else max_notification_body(preview,document.max_button_url))
+        capture={'mock':True,'channel':channel,'title':item['title'],'body':preview,
                  'recipient':item['recipient']} if status=='mock_sent' else None
         await asyncio.to_thread(finish,item,status,error,mock_message=capture)
     elif channel=='dingtalk':
@@ -177,7 +181,7 @@ async def process_group_once(client):
 
 class GroupSend(BaseModel):
     model_config=ConfigDict(extra='forbid',hide_input_in_errors=True)
-    group_ids:list[str]=Field(min_length=1,max_length=20)
+    group_ids:list[str]=Field(min_length=1,max_length=50)
     title:str=Field(min_length=1,max_length=32)
     body:str=Field(min_length=1,max_length=20000)
     idempotency_key:str=Field(min_length=8,max_length=128)
@@ -190,6 +194,12 @@ class GroupSend(BaseModel):
     def title_line(cls,value):
         if not value.strip() or any(ord(c)<32 or ord(c)==127 for c in value):raise ValueError('Invalid title')
         return value.strip()
+
+
+class PersonEnabled(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    revision:str=Field(pattern=r'^[a-f0-9]{64}$')
+    enabled:bool=Field(strict=True)
 
 
 def install_routes(app,require):
@@ -234,6 +244,28 @@ def install_routes(app,require):
             audit(con,user['id'],'notification.group_saved',result['group']['id'],{
                 'channels':result['group']['channels'],'mode':result['group']['mode'],
                 'enabled':result['group']['enabled'],'engineering_ids':result['group']['engineering_ids']})
+        return result
+
+    @app.patch('/api/notification-people/{person_id}',tags=['Notifications'])
+    def set_person_enabled(person_id:str,data:PersonEnabled,user=Depends(admin)):
+        return mutate_person(person_id,data.revision,data.enabled,user)
+
+    @app.delete('/api/notification-people/{person_id}',tags=['Notifications'])
+    def delete_person(person_id:str,revision:str,user=Depends(admin)):
+        return mutate_person(person_id,revision,None,user)
+
+    def mutate_person(person_id,stamp,enabled,user):
+        try:
+            result=change_person(person_id,stamp,enabled)
+        except ConfigurationConflict:
+            raise HTTPException(409,'配置已更新，请重新加载后再操作') from None
+        except ConfigurationUnavailable:
+            raise HTTPException(503,'通知配置不可写入') from None
+        except KeyError:
+            raise HTTPException(404,'收件人不存在') from None
+        with db(write=True) as con:
+            audit(con,user['id'],'notification.person_deleted' if enabled is None else 'notification.person_toggled',
+                  person_id,{'enabled':enabled})
         return result
 
     @app.post('/api/notification-groups',status_code=201,tags=['Notifications'])

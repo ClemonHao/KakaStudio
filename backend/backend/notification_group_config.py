@@ -340,3 +340,28 @@ def save_max_button(data):
             return {'url':data.url,'revision':revision(path.read_bytes())}
     except (OSError,yaml.YAMLError) as error:
         raise ConfigurationUnavailable() from error
+
+
+def change_person(person_id,stamp,enabled):
+    path=group_config_path()
+    try:
+        if not people_mode() or not person_id.startswith('person-'):
+            raise KeyError(person_id)
+        if is_read_only(path):
+            raise ConfigurationUnavailable()
+        path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        with configuration_lock(path):
+            _,document,current=load_document()
+            if current!=stamp:
+                raise ConfigurationConflict()
+            person=next((g for g in document.groups if g.id==person_id),None)
+            if person is None:
+                raise KeyError(person_id)
+            if enabled is None:
+                document.groups.remove(person)
+            else:
+                person.enabled=enabled
+            atomic_document(path,yaml.safe_dump(document.model_dump(mode='json'),allow_unicode=True,sort_keys=False))
+            return {'revision':revision(path.read_bytes())}
+    except (OSError,yaml.YAMLError) as error:
+        raise ConfigurationUnavailable() from error

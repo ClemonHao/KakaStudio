@@ -13,6 +13,13 @@ from .database import audit, db, now
 
 log = logging.getLogger(__name__)
 
+DELIVERY_LINK = "https://tightly-outgrow-tactics.ngrok-free.dev"
+DELIVERY_TITLE = "卡卡工坊任务通知"
+DELIVERY_BODY = f"队列中任务已完成，快去看看吧\n\n{DELIVERY_LINK}"
+
+def is_delivery_broadcast(event_key):
+    return event_key.startswith(("delivery-test:", "group:delivery-test:"))
+
 
 def serverchan_endpoint(key):
     key = key.strip()
@@ -113,7 +120,10 @@ async def deliver(client, item, sendkey=None, max_button_url=None):
                 max_button_url=document.max_button_url
             except ConfigurationUnavailable:
                 max_button_url=''
-        body=max_notification_body(body,max_button_url)
+        if is_delivery_broadcast(item.get('event_key','')):
+            body=max_notification_body(body.removesuffix('\n\n'+DELIVERY_LINK),DELIVERY_LINK)
+        else:
+            body=max_notification_body(body,max_button_url)
     status, error = 'failed', ''
     try:
         response = await client.post(endpoint,
@@ -180,8 +190,7 @@ def install_routes(app, require):
         from .notification_groups import enqueue_groups
         from .notification_group_config import ConfigurationUnavailable, load_document, people_mode
 
-        title='卡卡工坊 · 成片中心测试通知'
-        body='这是一条用于验证通知渠道的测试消息，无需处理。'
+        title,body=DELIVERY_TITLE,DELIVERY_BODY
         with db(write=True) as con:
             recent=con.execute("""SELECT 1 FROM notification_batches
                 WHERE event_key LIKE 'delivery-test:%'
@@ -193,8 +202,8 @@ def install_routes(app, require):
             except ConfigurationUnavailable:
                 raise HTTPException(503,'通知分组配置暂不可用，请联系管理员。') from None
             event='delivery-test:'+uuid.uuid4().hex
-            result=enqueue_groups(con,path,[g for g in document.groups if g.enabled and g.id.startswith('person-')==people_mode()],
-                                  event,'',title,body,strict=False)
+            result=enqueue_groups(con,path,[g for g in document.groups if g.id.startswith('person-')==people_mode()],
+                                  event,'',title,body,strict=False,include_disabled=people_mode())
             deliveries=result['deliveries']
             skipped=sum(d['mode']=='unavailable' for d in deliveries)
             mock=sum(d['mode']=='mock' for d in deliveries)

@@ -39,17 +39,49 @@
   const pageSize=20;
   function personRow(person={}){
    const id=person.id||'', channels=person.channels||[];
-   const keyCell=(channel,label,prefix)=>`<td><input type="password" autocomplete="new-password" maxlength="512" name="${channel}_sendkeys" aria-label="${label}" placeholder="${channels.includes(channel)?'已保存，留空保留':prefix}">${channels.includes(channel)?`<label class="ng-check"><input type="checkbox" name="clear_${channel}_keys">清除</label>`:''}</td>`;
-   return `<tr data-person="${esc(id)}"><td><input type="checkbox" form="ng-send" name="group_ids" value="${esc(id)}" aria-label="选择 ${esc(person.name||'新收件人')}" ${id&&person.enabled?'':'disabled'}></td>
+   const keyCell=(channel,label,prefix)=>`<td><input type="password" autocomplete="new-password" maxlength="512" name="${channel}_sendkeys" aria-label="${label}" placeholder="${channels.includes(channel)?'已保存，留空保留':prefix}"></td>`;
+   return `<tr data-person="${esc(id)}"><td><input type="checkbox" name="enabled" aria-label="启用 ${esc(person.name||'新收件人')}" ${person.enabled===false?'':'checked'}></td>
     <td><input name="name" aria-label="姓名" maxlength="80" required value="${esc(person.name)}" placeholder="姓名"></td>
     <td><input type="email" name="email" aria-label="邮件地址" value="${esc(person.email_recipients?.[0])}" placeholder="name@example.com"></td>
     ${keyCell('wechat','微信 Turbo SendKey','SCT 开头')}${keyCell('mobile','手机 Max SendKey','scx- 开头')}
     <td><select name="mode" aria-label="发送模式"><option value="mock">Mock</option><option value="live" ${person.mode==='live'?'selected':''}>正常发送</option></select></td>
-    <td><label class="ng-check"><input type="checkbox" name="enabled" ${person.enabled===false?'':'checked'}>启用</label><button type="button" class="btn" data-person-save>保存</button></td></tr>`;
+    <td><button type="button" class="btn" data-person-save ${id?'hidden':''}>保存</button> <button type="button" class="btn" data-person-delete>删除</button></td></tr>`;
   }
   function bindPerson(row){
    const $field=name=>row.querySelector(`[name="${name}"]`);
    if(documentData.read_only)row.querySelectorAll('input:not([form]),select,button').forEach(el=>el.disabled=true);
+   const enabled=$field('enabled');
+   const save=row.querySelector('[data-person-save]');
+   const remove=row.querySelector('[data-person-delete]');
+   const mutate=async deleting=>{
+    const id=row.dataset.person;
+    if(saving||sending)return false;
+    if(!id){if(deleting)row.remove();return true;}
+    const previous=documentData.items.find(p=>p.id===id);
+    if(deleting&&!confirm(`删除收件人「${previous.name}」？`))return false;
+    saving=true;enabled.disabled=true;remove.disabled=true;save.disabled=true;
+    try{
+     const path='/notification-people/'+encodeURIComponent(id);
+     const result=await api(deleting?path+'?'+new URLSearchParams({revision:documentData.revision}):path,
+      deleting?{method:'DELETE'}:{method:'PATCH',body:JSON.stringify({revision:documentData.revision,enabled:enabled.checked})});
+     if(!alive())return false;
+     documentData.revision=result.revision;requestCache=null;
+     if(deleting){
+      documentData.items=documentData.items.filter(p=>p.id!==id);row.remove();paintPeopleFilter();
+     }else previous.enabled=enabled.checked;
+     show('#ng-error','');return true;
+    }catch(error){show('#ng-error',error.message,true);return false;}
+    finally{saving=false;enabled.disabled=false;remove.disabled=false;save.disabled=false;}
+   };
+   enabled.onchange=async()=>{
+    const previous=documentData.items.find(p=>p.id===row.dataset.person);
+    if(previous&&!await mutate(false))enabled.checked=previous.enabled;
+   };
+   remove.onclick=()=>mutate(true);
+   row.querySelectorAll('input:not([name="enabled"]), select').forEach(el=>{
+    el.addEventListener('input',()=>{save.hidden=false;});
+    el.addEventListener('change',()=>{save.hidden=false;});
+   });
    row.querySelector('[data-person-save]').onclick=async()=>{
     if(saving||!$field('name').reportValidity()||!$field('email').reportValidity())return;
     const id=row.dataset.person, previous=documentData.items.find(item=>item.id===id);
@@ -58,13 +90,11 @@
      mode:$field('mode').value,channels:address?['email']:[],email_recipients:address?[address]:[]};
     for(const [channel,prefix] of [['wechat','SCT'],['mobile','scx-']]){
      const value=$field(channel+'_sendkeys').value.trim();
-     const clear=Boolean($field('clear_'+channel+'_keys')?.checked);
-     if(value&&(!value.startsWith(prefix)||/\s/.test(value)||clear)){
+     if(value&&(!value.startsWith(prefix)||/\s/.test(value) )){
       show('#ng-error',channel==='wechat'?'微信请填写一个 SCT 开头的 Turbo SendKey。':'手机推送请填写一个 scx- 开头的 Max SendKey。',true);return;
      }
      if(value)payload[channel+'_sendkeys']=value;
-     if(clear)payload['clear_'+channel+'_keys']=true;
-     if(value||(!clear&&previous?.channels.includes(channel)))payload.channels.push(channel);
+     if(value||previous?.channels.includes(channel))payload.channels.push(channel);
     }
     if(!payload.channels.length){show('#ng-error','请至少填写一种接收方式。',true);return;}
     saving=true;
@@ -74,10 +104,8 @@
      if(!alive())return;
      documentData.revision=result.revision;
      documentData.items=documentData.items.filter(item=>item.id!==result.group.id).concat(result.group);
-     const selected=row.querySelector('[name="group_ids"]').checked;
      row.insertAdjacentHTML('beforebegin',personRow(result.group));
      const replacement=row.previousElementSibling;row.remove();
-     replacement.querySelector('[name="group_ids"]').checked=selected&&result.group.enabled;
      bindPerson(replacement);paintPeopleFilter();requestCache=null;
      show('#ng-person-status','收件人已保存。');show('#ng-error','');
     }catch(error){show('#ng-error',error.message,true);}
@@ -93,22 +121,21 @@
   function paintPeople(){
    root.querySelector('h1').textContent='人员通知';
    root.querySelector('.page-heading p').textContent='在表格中保存接收方式，再勾选本次要发送的人员。';
-   root.querySelector('.notice').textContent='微信填写 SCT 开头的 Turbo SendKey，手机推送填写 scx- 开头的 Max SendKey。邮件复用系统 SMTP 配置。成片中心的测试按钮发给所有已启用的收件人。';
+   root.querySelector('.notice').textContent='微信填写 SCT 开头的 Turbo SendKey，手机推送填写 scx- 开头的 Max SendKey。邮件复用系统 SMTP 配置。成片中心的通知发给所有已添加的收件人。下方测试通知只发给已启用的收件人。';
    $('#ng-editor').closest('section').hidden=true;
    root.querySelector('.ng-grid').style.display='block';
    root.querySelector('.ng-grid h2').textContent='收件人';
    $('#ng-new').textContent='新增收件人';$('#ng-new').disabled=documentData.read_only;
    $('#ng-reload').textContent='重新加载收件人';
    $('#ng-send').querySelector('fieldset').hidden=true;
-   $('#ng-send').closest('section').querySelector('h2').textContent='发送给勾选人员';
-   $('#ng-mock').textContent='Mock 测试所选人员';
-   $('#ng-submit').textContent='发送给所选人员';
-   $('#ng-send').querySelector('.help').textContent='Mock 测试仅模拟发送。正常发送按每位收件人保存的模式执行。';
+   $('#ng-send').closest('section').querySelector('h2').textContent='发送测试通知';
+   $('#ng-mock').textContent='Mock 测试';
+   $('#ng-submit').textContent='发送';
+   $('#ng-send').querySelector('.help').textContent='发送给所有已启用的收件人，按各自保存的模式执行。';
    $('#ng-records').closest('section').querySelector('h2').textContent='人员发送记录';
    $('#ng-filter-group').parentElement.firstChild.textContent='收件人';
-   const selected=new Set([...root.querySelectorAll('[data-person] [name="group_ids"]:checked')].map(el=>el.value));
-   $('#ng-list').innerHTML=`<p id="ng-person-status" class="help" role="status" hidden></p><div class="table-wrap"><table class="ng-people-table"><thead><tr><th>选择</th><th>姓名</th><th>邮件地址</th><th>微信 Turbo SendKey</th><th>手机 Max SendKey</th><th>模式</th><th>操作</th></tr></thead><tbody>${documentData.items.map(personRow).join('')}</tbody></table></div>`;
-   root.querySelectorAll('[data-person]').forEach(row=>{bindPerson(row);row.querySelector('[name="group_ids"]').checked=selected.has(row.dataset.person);});
+   $('#ng-list').innerHTML=`<p id="ng-person-status" class="help" role="status" hidden></p><div class="table-wrap"><table class="ng-people-table"><thead><tr><th>启用</th><th>姓名</th><th>邮件地址</th><th>微信 Turbo SendKey</th><th>手机 Max SendKey</th><th>模式</th><th>操作</th></tr></thead><tbody>${documentData.items.map(personRow).join('')}</tbody></table></div>`;
+   root.querySelectorAll('[data-person]').forEach(bindPerson);
    paintPeopleFilter();
   }
   function paint(){
@@ -181,8 +208,8 @@
   }
   async function refresh(){if(refreshing||!alive())return;refreshing=true;try{await records();}catch(error){show('#ng-error',error.message,true);}finally{refreshing=false;}}
   async function send(forceMock){
-   if(sending||!documentData)return;
-   const values=new FormData($('#ng-send')),ids=values.getAll('group_ids');
+   if(sending||saving||!documentData)return;
+   const values=new FormData($('#ng-send')),ids=documentData.people_mode?documentData.items.filter(p=>p.enabled).map(p=>p.id):values.getAll('group_ids');
    if(!ids.length){show('#ng-send-result','请至少勾选一个已保存且启用的接收对象。',true);return;}
    const payload={group_ids:ids,title:values.get('title').trim()||(forceMock?'卡卡工坊 · 通知测试':''),body:values.get('body').trim()||(forceMock?'这是一条通知 Mock 测试。':''),config_revision:documentData.revision,force_mock:forceMock,mock_scenario:forceMock?values.get('mock_scenario'):'success'};
    if(!payload.title||!payload.body){show('#ng-send-result','请填写标题和通知内容。',true);return;}
