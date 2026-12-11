@@ -22,7 +22,7 @@ class NotificationGroupsTest(unittest.TestCase):
         self.client=self.fixture.client
         self.headers=self.fixture.fixture.login()
         self.path=Path(self.fixture.fixture.temp.name)/'groups.yaml'
-        self.env=patch.dict(os.environ,{'KAKA_NOTIFICATION_GROUPS_CONFIG':str(self.path),'SERVERCHAN_SENDKEY':''})
+        self.env=patch.dict(os.environ,{'KAKA_NOTIFICATION_GROUPS_CONFIG':str(self.path),'SERVERCHAN_SENDKEY':'','KAKA_NOTIFICATION_ROUTING':'groups'})
         self.env.start()
         self.sequence=0
 
@@ -86,10 +86,132 @@ class NotificationGroupsTest(unittest.TestCase):
         result=self.update(group,name='制作组')
         self.assertEqual(result.status_code,200,result.text)
         stale={**group,'revision':'0'*64}
-        for key in ['id','private_key_count','wechat_configured','wechat_recipient_count']:stale.pop(key)
+        for key in ['id','private_key_count','wechat_configured','wechat_recipient_count','dingtalk_configured']:stale.pop(key)
         self.assertEqual(self.client.put('/api/notification-groups/'+group['id'],headers=self.headers,json=stale).status_code,409)
         self.assertEqual(self.listing()['items'][0]['name'],'制作组')
         self.assertEqual(yaml.safe_load(self.path.read_text())['groups'][0]['wechat_key_files'],files)
+
+    def test_configured_max_button_reaches_delivery_test_without_affecting_wechat(self):
+        from urllib.parse import parse_qs, urlsplit
+        endpoint='/api/notification-groups/max-button'
+        with patch.dict(os.environ,{'KAKA_NOTIFICATION_ROUTING':'people'}):
+            person=self.create(channels=['wechat','mobile'],email_recipients=[],mode='live',
+                               wechat_sendkeys='SCTtest',mobile_sendkeys='scx-123-test-key')
+            stamp=self.listing()['revision']
+            bad=self.client.put(endpoint,headers=self.headers,json={'revision':stamp,'url':'http://studio.example.test'})
+            self.assertEqual(bad.status_code,422)
+            url='https://studio.example.test/?from=max&sc.style=old#deliveries'
+            saved=self.client.put(endpoint,headers=self.headers,json={'revision':stamp,'url':url})
+            self.assertEqual(saved.status_code,200,saved.text)
+            self.assertEqual(self.client.put(endpoint,headers=self.headers,json={'revision':stamp,'url':''}).status_code,409)
+            self.assertEqual(self.update(person,name='甲方').status_code,200)
+            self.assertEqual(self.listing()['max_button_url'],url)
+            result=self.client.post('/api/notifications/delivery-test',headers=self.headers)
+            self.assertEqual(result.status_code,202,result.text)
+            messages={}
+            def provider(request):
+                messages[request.url.host]=parse_qs(request.content.decode())['desp'][0]
+                return httpx.Response(200,json={'code':0})
+            self.drain(handler=provider)
+            mobile=messages['123.max.ft07.com']
+            target=mobile.split('[打开卡卡工坊](',1)[1].removesuffix(')')
+            parts=urlsplit(target)
+            self.assertEqual(parts.fragment,'deliveries')
+            self.assertEqual(parse_qs(parts.query),{'from':['max'],'sc.style':['primary'],'sc.button':['1'],'sc.icon':['link']})
+            self.assertNotIn('打开卡卡工坊',messages['sctapi.ftqq.com'])
+
+    def test_people_mode_sends_only_to_selected_people(self):
+        legacy=self.create(name='旧分组',channels=['dingtalk'])
+        with patch.dict(os.environ,{'KAKA_NOTIFICATION_ROUTING':'people'}):
+            person=self.create(name='甲方',channels=['wechat','mobile'],email_recipients=[],
+                               wechat_sendkeys='SCTperson-test',mobile_sendkeys='scx-123-person-test')
+            other=self.create(name='其他人',channels=['email'])
+            self.assertEqual({p['id'] for p in self.listing()['items']},{person['id'],other['id']})
+            self.assertEqual(self.send([legacy['id']]).status_code,404)
+            self.assertEqual(self.send([person['id']]).status_code,202)
+            self.drain()
+            self.assertEqual({r['channel'] for r in self.rows()},{'group_wechat','group_mobile'})
+            self.assertTrue(all(r['group_id']==person['id'] and r['status']=='mock_sent' for r in self.rows()))
+            self.assertNotIn('scx-123-person-test',self.path.read_text())
+
+    def test_delivery_center_broadcast_and_cooldown(self):
+        self.create(channels=['dingtalk','wechat'], mode='mock')
+        self.create(channels=['dingtalk'], enabled=False)
+        endpoint='/api/notifications/delivery-test'
+        self.assertEqual(self.client.post(endpoint).status_code,403)
+        response=self.client.post(endpoint,headers=self.headers)
+        self.assertEqual(response.status_code,202,response.text)
+        self.assertEqual(response.json(),{'queued':3,'mock':3,'unavailable':0})
+        self.assertEqual(self.client.post(endpoint,headers=self.headers).status_code,429)
+        self.drain()
+        self.assertEqual({r['channel'] for r in self.rows()}, {'group_dingtalk','group_wechat','email'})
+        self.assertTrue(all(r['status']=='mock_sent' for r in self.rows() if r['group_id']))
+
+    def test_legacy_mixed_keys_are_split_without_rewriting_config(self):
+        self.create(channels=['wechat'], wechat_sendkeys='SCTlegacy', wechat_use_global=False)
+        data=yaml.safe_load(self.path.read_text())
+        legacy=data['groups'][0]
+        for field in ('mobile_key_files','mobile_key_envs','mobile_use_global'):
+            legacy.pop(field)
+        (self.path.parent/'legacy-max.secret').write_text('scx-123-legacy-key')
+        legacy['wechat_key_files'].append('legacy-max.secret')
+        self.path.write_text(yaml.safe_dump(data))
+        original=self.path.read_bytes()
+        path,document,_=configuration.load_document()
+        group=document.groups[0]
+        self.assertEqual(group.channels,['wechat','mobile'])
+        self.assertEqual(configuration.serverchan_destinations(path,group,'wechat'),['SCTlegacy'])
+        self.assertEqual(configuration.serverchan_destinations(path,group,'mobile'),['scx-123-legacy-key'])
+        self.assertEqual(self.path.read_bytes(),original)
+
+    def test_serverchan_max_routes_to_phone_endpoint_without_exposing_key(self):
+        key = 'scx-123-test-key'
+        group = self.create(channels=['mobile'], mode='live', mobile_sendkeys=key)
+        self.assertNotIn(key, self.path.read_text())
+        self.assertLess(self.send([group['id']]).status_code, 300)
+        requests = []
+        def provider(request):
+            requests.append(request)
+            return httpx.Response(200, json={'code': 0})
+        self.drain(handler=provider)
+        self.assertEqual([str(r.url) for r in requests], [f'https://123.max.ft07.com/{key}.send'])
+        self.assertEqual(self.rows()[0]['status'], 'sent')
+        self.assertEqual(self.rows()[0]['transport'], 'serverchan_max')
+        self.assertEqual(self.rows()[0]['channel'], 'group_mobile')
+        self.assertEqual(self.update(group,channels=['wechat'],wechat_sendkeys=key).status_code,422)
+        self.assertIsNone(notifications.serverchan_endpoint('scx-123-../bad'))
+
+    def test_dingtalk_signed_delivery_and_secret_storage(self):
+        token, secret = 'test-dingtalk-token', 'SEC-test-secret'
+        group = self.create(channels=['dingtalk'], mode='live',
+                            dingtalk_token=token, dingtalk_secret=secret)
+        self.assertTrue(group['dingtalk_configured'])
+        self.assertNotIn(token, self.path.read_text())
+        self.assertNotIn(secret, self.listing().__str__())
+        self.assertLess(self.send([group['id']]).status_code, 300)
+        received = []
+        def provider(request):
+            import base64
+            import hmac
+            stamp = request.url.params['timestamp']
+            expected = base64.b64encode(hmac.digest(secret.encode(), (stamp+'\n'+secret).encode(), 'sha256')).decode()
+            self.assertEqual(request.url.host, 'oapi.dingtalk.com')
+            self.assertEqual(request.url.params['sign'], expected)
+            self.assertEqual(request.url.params['access_token'], token)
+            self.assertIn('卡卡工坊通知', json.loads(request.content)['text']['content'])
+            received.append(request)
+            return httpx.Response(200, json={'errcode': 0})
+        self.drain(handler=provider)
+        self.assertEqual(len(received), 1)
+        records = self.client.get('/api/notifications/records?channel=dingtalk')
+        self.assertNotIn(token, records.text)
+        self.assertEqual(self.rows()[0]['status'], 'sent')
+
+    def test_dingtalk_mock_without_credentials(self):
+        group = self.create(channels=['dingtalk'])
+        self.assertLess(self.send([group['id']]).status_code, 300)
+        self.drain()
+        self.assertEqual(self.rows()[0]['status'], 'mock_sent')
 
     def test_manual_target_groups_and_independent_channels(self):
         a=self.create(channels=['email','wechat'],email_recipients=['a@example.invalid','b@example.invalid'])

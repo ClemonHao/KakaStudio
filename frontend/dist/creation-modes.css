@@ -181,3 +181,27 @@
 .job-detail-prompt,.job-detail-json{padding:12px;background:#f6f8fb;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.8 monospace;max-height:360px;overflow:auto}
 .job-detail summary{cursor:pointer;color:var(--accent)}
 @media(max-width:680px){.job-detail-fields{grid-template-columns:minmax(0,1fr)}}
+
+.page-heading.fixed-action-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 6px;
+}
+.fixed-action-heading h1 { margin: 0; overflow-wrap: anywhere; }
+.fixed-action-heading p { grid-column: 1 / -1; margin: 0; }
+.fixed-action-heading time { grid-column: 1 / -1; }
+.page-heading.fixed-action-heading > .btn {
+  grid-column: 2;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 108px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 14px;
+  white-space: nowrap;
+}

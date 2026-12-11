@@ -15,7 +15,8 @@ from . import email_notifications as email
 from .email_configuration import (ConfigurationConflict, ConfigurationUnavailable,
     config_path, parse_document, read_document)
 from .notification_group_config import (GroupUpdate, InvalidGroupConfiguration,
-    load_document, public_document, public_group, save_group, wechat_destinations)
+    load_document, public_document, public_group, save_group, serverchan_destinations, dingtalk_credentials, people_mode,
+    MaxButtonUpdate, save_max_button)
 
 log=logging.getLogger(__name__)
 
@@ -50,13 +51,22 @@ def destinations(path,group,channel,force_mock=False):
         return [{'target_id':digest(address),'recipient':address,'transport':settings.mode,
                  'route':settings.routing_id(),'settings':settings} for address in group.email_recipients]
     mock=force_mock or group.mode=='mock'
-    try:keys=wechat_destinations(path,group)
+    if channel=='dingtalk':
+        if mock:
+            return [{'target_id':'mock-dingtalk','recipient':'钉钉群机器人','transport':'mock','route':''}]
+        try:
+            credentials=dingtalk_credentials(path,group)
+        except (OSError,ValueError):
+            raise GroupUnavailable('group_dingtalk_unavailable') from None
+        return [{'target_id':digest(credentials['token']),'recipient':'钉钉群机器人',
+                 'transport':'dingtalk','route':digest(credentials),'credentials':credentials}]
+    try:keys=serverchan_destinations(path,group,channel)
     except (OSError,ValueError):
-        if not mock:raise GroupUnavailable('group_wechat_unavailable')
+        if not mock:raise GroupUnavailable('group_'+channel+'_unavailable')
         keys=[]
-    if not keys and not mock:raise GroupUnavailable('group_wechat_unavailable')
-    return [{'target_id':digest(key) if key else 'mock-wechat','recipient':f'微信接收端 {index+1}',
-             'transport':'mock' if mock else 'serverchan','route':digest(key),'key':key}
+    if not keys and not mock:raise GroupUnavailable('group_'+channel+'_unavailable')
+    return [{'target_id':digest(key) if key else 'mock-'+channel,'recipient':f'Server酱接收端 {index+1}',
+             'transport':'mock' if mock else ('serverchan_max' if key.startswith('scx-') else 'serverchan'),'route':digest(key),'key':key}
             for index,key in enumerate(keys or [''])]
 
 
@@ -106,6 +116,8 @@ def enqueue_groups(con,path,groups,event_key,project_id,title,body,force_mock=Fa
 
 
 def enqueue_engineering_groups(con,event_key,project_id,engineering_id,title,body):
+    if people_mode():
+        return True  # Demo mode sends only on explicit requests.
     # Existing batches remain authoritative if a file changes during a retry.
     if con.execute('SELECT 1 FROM notification_batches WHERE event_key=?',(event_key,)).fetchone():return True
     try:path,document,_=load_document()
@@ -119,15 +131,16 @@ def enqueue_engineering_groups(con,event_key,project_id,engineering_id,title,bod
 
 
 async def process_group_channel(client,channel):
-    from .notifications import claim_next, finish, deliver
+    from .notifications import claim_next, finish, deliver, max_notification_body
     item=await asyncio.to_thread(claim_next,'group_'+channel)
     if not item:return False
     try:
         path,document,_=await asyncio.to_thread(load_document)
         group=next((g for g in document.groups if g.id==item['group_id']),None)
-        if not group or not group.enabled or channel not in group.channels:
+        destination_channel='mobile' if channel=='wechat' and item['transport']=='serverchan_max' else channel
+        if not group or group.id.startswith('person-')!=people_mode() or not group.enabled or destination_channel not in group.channels:
             await asyncio.to_thread(finish,item,'failed','group_disabled_or_channel_removed');return True
-        targets=await asyncio.to_thread(destinations,path,group,channel,bool(item['force_mock']))
+        targets=await asyncio.to_thread(destinations,path,group,destination_channel,bool(item['force_mock']))
         target=next((t for t in targets if t['target_id']==item['target_id']),None)
         if not target or target['transport']!=item['transport'] or route_id(group,channel,target)!=item['config_id']:
             await asyncio.to_thread(finish,item,'failed','group_configuration_changed');return True
@@ -144,16 +157,20 @@ async def process_group_channel(client,channel):
         elif scenario=='fail_always' or (scenario=='fail_once' and item['attempts']==1):
             status,error=('retry' if item['attempts']<3 else 'failed'),'mock_connection_failure'
         else:status,error='mock_sent',''
-        capture={'mock':True,'channel':'wechat','title':item['title'],'body':item['body'],
+        capture={'mock':True,'channel':channel,'title':item['title'],'body':max_notification_body(item['body'],document.max_button_url) if channel=='mobile' else item['body'],
                  'recipient':item['recipient']} if status=='mock_sent' else None
         await asyncio.to_thread(finish,item,status,error,mock_message=capture)
-    else:await deliver(client,item,sendkey=target['key'])
+    elif channel=='dingtalk':
+        from .dingtalk_notifications import deliver_dingtalk
+        status,error=await deliver_dingtalk(client,item,target['credentials'])
+        await asyncio.to_thread(finish,item,status,error)
+    else:await deliver(client,item,sendkey=target['key'],max_button_url=document.max_button_url)
     return True
 
 
 async def process_group_once(client):
     # Isolate providers, so one failed channel cannot starve the other.
-    for channel in ('email','wechat'):
+    for channel in ('email','wechat','mobile','dingtalk'):
         try:await process_group_channel(client,channel)
         except Exception:log.warning('分组通知通道暂不可用，将稍后继续处理（%s）',channel)
 
@@ -185,6 +202,21 @@ def install_routes(app,require):
         try:return public_document()
         except (ConfigurationUnavailable,OSError):raise HTTPException(503,'通知分组配置不可读取，请检查外部文件')
 
+    @app.put('/api/notification-groups/max-button',tags=['Notifications'])
+    async def update_max_button(request:Request,user=Depends(admin)):
+        try:
+            data=MaxButtonUpdate.model_validate(await request.json())
+            result=await asyncio.to_thread(save_max_button,data)
+        except ConfigurationConflict:
+            raise HTTPException(409,'通知配置已更新，请重新加载后再保存') from None
+        except ConfigurationUnavailable:
+            raise HTTPException(503,'外部通知配置不可写入') from None
+        except (ValueError,TypeError):
+            raise HTTPException(422,'请填写有效的 HTTPS 地址，或留空关闭按钮') from None
+        with db(write=True) as con:
+            audit(con,user['id'],'notification.max_button_saved',None,{'enabled':bool(result['url'])})
+        return result
+
     async def update_group(request,user,group_id=None):
         try:data=GroupUpdate.model_validate(await request.json())
         except (ValueError,TypeError):raise HTTPException(422,'分组配置无效，请检查必填项和接收配置')
@@ -195,7 +227,7 @@ def install_routes(app,require):
             return save_group(data,group_id)
         try:result=await asyncio.to_thread(save)
         except ConfigurationConflict:raise HTTPException(409,'分组配置已更新，请重新加载后再保存')
-        except (InvalidGroupConfiguration,ValueError):raise HTTPException(422,'分组配置无效，请检查名称、收件人和 SendKey')
+        except (InvalidGroupConfiguration,ValueError):raise HTTPException(422,'通知配置无效，请检查姓名、邮箱和各渠道密钥')
         except KeyError:raise HTTPException(404,'通知分组不存在')
         except ConfigurationUnavailable:raise HTTPException(503,'通知分组配置不可写入，请检查外部文件权限')
         with db(write=True) as con:
@@ -226,22 +258,22 @@ def install_routes(app,require):
             try:path,document,stamp=load_document()
             except ConfigurationUnavailable:raise HTTPException(503,'通知分组配置不可读取')
             if stamp!=data.config_revision:raise HTTPException(409,'分组配置已更新，请重新加载后再发送')
-            selected={g.id:g for g in document.groups}
+            selected={g.id:g for g in document.groups if g.id.startswith('person-')==people_mode()}
             if any(identifier not in selected for identifier in ids):raise HTTPException(404,'通知分组不存在')
             groups=[selected[identifier] for identifier in ids]
             if data.mock_scenario!='success' and not data.force_mock and any(g.mode!='mock' for g in groups):
                 raise HTTPException(422,'失败模拟场景仅支持 Mock 发送')
             try:result=enqueue_groups(con,path,groups,event,'',data.title,data.body,data.force_mock,data.mock_scenario)
-            except GroupUnavailable:raise HTTPException(503,'所选分组已暂停，或邮件 / 微信通道尚未配置完整')
+            except GroupUnavailable:raise HTTPException(503,'所选收件人已暂停，或通知渠道尚未配置完整')
             audit(con,user['id'],'notification.group_send',result['batch_id'],{'group_ids':ids,
                 'force_mock':data.force_mock,'delivery_count':len(result['notification_ids'])})
             return result
 
     @app.get('/api/notifications/records',tags=['Notifications'])
-    def records(group_id:str='',channel:Literal['all','email','wechat']='all',
+    def records(group_id:str='',channel:Literal['all','email','wechat','mobile','dingtalk']='all',
                 status:Literal['all','pending','sending','retry','sent','mock_sent','failed','uncertain']='all',
                 offset:int=Query(default=0,ge=0,le=1000000),limit:int=Query(default=20,ge=1,le=100),_=Depends(admin)):
-        where="group_id!=''";args=[]
+        where="group_id LIKE 'person-%'" if people_mode() else "group_id!='' AND group_id NOT LIKE 'person-%'";args=[]
         if group_id:where+=' AND group_id=?';args.append(group_id)
         if channel!='all':where+=' AND channel=?';args.append('group_'+channel)
         if status!='all':where+=' AND status=?';args.append(status)

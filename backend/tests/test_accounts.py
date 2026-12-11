@@ -20,7 +20,7 @@ class AccountsTest(unittest.TestCase):
         self.path = Path(self.temp.name) / 'test.sqlite3'
         self.group_env = patch.dict(os.environ, {
             'KAKA_NOTIFICATION_GROUPS_CONFIG':str(Path(self.temp.name)/'groups.yaml'),
-            'KAKA_EMAIL_CONFIG':str(Path(self.temp.name)/'email.yaml'), 'SERVERCHAN_SENDKEY':''})
+            'KAKA_EMAIL_CONFIG':str(Path(self.temp.name)/'email.yaml'), 'SERVERCHAN_SENDKEY':'','KAKA_NOTIFICATION_ROUTING':'groups'})
         self.group_env.start()
         self.patch = patch.object(database, 'DB_PATH', self.path)
         self.patch.start()

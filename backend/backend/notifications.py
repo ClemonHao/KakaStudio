@@ -5,16 +5,27 @@ import os
 import re
 import time
 import uuid
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 import httpx
 
-from .database import db, now
+from .database import audit, db, now
 
 log = logging.getLogger(__name__)
 
 
+def serverchan_endpoint(key):
+    key = key.strip()
+    max_key = re.fullmatch(r'scx-([1-9][0-9]{0,19})-[A-Za-z0-9_-]{1,480}', key)
+    if max_key:
+        return f'https://{max_key[1]}.max.ft07.com/{key}.send'
+    if re.fullmatch(r'SCT[A-Za-z0-9_-]{1,509}', key):
+        return f'https://sctapi.ftqq.com/{key}.send'
+    return None
+
+
 def configured():
-    return bool(re.fullmatch(r'SCT[A-Za-z0-9_-]+', os.getenv('SERVERCHAN_SENDKEY', '')))
+    return serverchan_endpoint(os.getenv('SERVERCHAN_SENDKEY', '')) is not None
 
 
 def enqueue_status_change(con, pid, revision, before, after, project, engineering, actor):
@@ -31,14 +42,20 @@ def enqueue_status_change(con, pid, revision, before, after, project, engineerin
     from .notification_groups import enqueue_engineering_groups
     if enqueue_engineering_groups(con,event_key,pid,dict(engineering).get('id',''),title,body):
         return
+    enqueue_global_notifications(con,event_key,pid,title,body)
+
+
+def enqueue_global_notifications(con,event_key,pid,title,body):
+    count=0
     if configured():
-        con.execute('''INSERT OR IGNORE INTO notification_outbox
+        count+=con.execute('''INSERT OR IGNORE INTO notification_outbox
             (id,event_key,project_id,title,body,created_at) VALUES (?,?,?,?,?,?)''',
-            (str(uuid.uuid4()), event_key, pid, title, body, now()))
+            (str(uuid.uuid4()), event_key, pid, title, body, now())).rowcount
     from .email_notifications import configured_settings, enqueue_email
     settings,_=configured_settings()
     if settings:
-        enqueue_email(con,settings,event_key,pid,title,body)
+        count+=len(enqueue_email(con,settings,event_key,pid,title,body))
+    return count
 
 
 def claim_next(channel='serverchan'):
@@ -70,12 +87,37 @@ def finish(item, status, error='', *, retry_seconds=30, mock_message=None):
                         (item['id'],json.dumps(mock_message,ensure_ascii=False),now()))
 
 
-async def deliver(client, item, sendkey=None):
+def max_notification_body(body,url):
+    if not url:
+        return body
+    parts=urlsplit(url)
+    markers={'sc.button':'1','sc.style':'primary','sc.icon':'link'}
+    query=[(k,v) for k,v in parse_qsl(parts.query,keep_blank_values=True) if k not in markers]
+    target=parts._replace(query=urlencode([*query,*markers.items()])).geturl()
+    target=quote(target,safe=":/?#[]@!$&'*+,;=%~")
+    return f'{body}\n\n[打开卡卡工坊]({target})'
+
+
+async def deliver(client, item, sendkey=None, max_button_url=None):
     key = sendkey if sendkey is not None else os.getenv('SERVERCHAN_SENDKEY', '')
+    endpoint = serverchan_endpoint(key)
+    if endpoint is None:
+        await asyncio.to_thread(finish, item, 'failed', 'Server酱 SendKey 无效')
+        return
+    body=item['body']
+    if key.strip().startswith('scx-'):
+        if max_button_url is None:
+            from .notification_group_config import ConfigurationUnavailable, load_document
+            try:
+                _,document,_=await asyncio.to_thread(load_document)
+                max_button_url=document.max_button_url
+            except ConfigurationUnavailable:
+                max_button_url=''
+        body=max_notification_body(body,max_button_url)
     status, error = 'failed', ''
     try:
-        response = await client.post(f'https://sctapi.ftqq.com/{key}.send',
-                                     data={'title': item['title'], 'desp': item['body']})
+        response = await client.post(endpoint,
+                                     data={'title': item['title'], 'desp': body})
         if response.status_code == 429:
             status = 'retry' if item['attempts'] < 3 else 'failed'
             error = '通知接口限流'
@@ -131,7 +173,41 @@ async def notification_worker():
 
 
 def install_routes(app, require):
-    from fastapi import Depends
+    from fastapi import Depends, HTTPException
+
+    @app.post('/api/notifications/delivery-test', status_code=202, tags=['Notifications'])
+    def delivery_test(user=Depends(require('outputs.download'))):
+        from .notification_groups import enqueue_groups
+        from .notification_group_config import ConfigurationUnavailable, load_document, people_mode
+
+        title='卡卡工坊 · 成片中心测试通知'
+        body='这是一条用于验证通知渠道的测试消息，无需处理。'
+        with db(write=True) as con:
+            recent=con.execute("""SELECT 1 FROM notification_batches
+                WHERE event_key LIKE 'delivery-test:%'
+                AND julianday(created_at) > julianday('now','-60 seconds') LIMIT 1""").fetchone()
+            if recent:
+                raise HTTPException(429,'测试通知每分钟最多发送一次，请稍后再试。')
+            try:
+                path,document,_=load_document()
+            except ConfigurationUnavailable:
+                raise HTTPException(503,'通知分组配置暂不可用，请联系管理员。') from None
+            event='delivery-test:'+uuid.uuid4().hex
+            result=enqueue_groups(con,path,[g for g in document.groups if g.enabled and g.id.startswith('person-')==people_mode()],
+                                  event,'',title,body,strict=False)
+            deliveries=result['deliveries']
+            skipped=sum(d['mode']=='unavailable' for d in deliveries)
+            mock=sum(d['mode']=='mock' for d in deliveries)
+            count=len(deliveries)-skipped
+            if not people_mode():
+                count+=enqueue_global_notifications(con,event,'',title,body)
+            mock+=con.execute("SELECT COUNT(*) FROM notification_outbox WHERE event_key LIKE ? AND transport='mock'",
+                              ('email:'+event+':%',)).fetchone()[0]
+            if not count:
+                raise HTTPException(409,'没有可用通知渠道，请联系管理员配置。')
+            audit(con,user['id'],'notification.delivery_test',result['batch_id'],
+                  {'queued':count,'mock':mock,'unavailable':skipped})
+            return {'queued':count,'mock':mock,'unavailable':skipped}
 
     @app.get('/api/integrations/serverchan/status', tags=['Notifications'])
     def notification_status(user=Depends(require('system.manage'))):

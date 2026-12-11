@@ -86,7 +86,7 @@ function accountSettings() {
   return title('个人账号','查看个人资料和已分配权限，管理登录密码。')+`<div class="panel"><div class="panel-heading"><h2>${esc(u.display_name)}</h2><span class="badge teal">${esc(roleLabel(u.role))}</span></div><div class="detail-body"><p>@${esc(u.username)} · ${u.permission_mode==='custom'?'自定义权限':'跟随角色权限'}</p><div class="permission-tags">${u.permissions.map(x=>`<span class="badge">${esc(account.catalog.permissions[x]||x)}</span>`).join('')||'暂无业务权限'}</div><button class="btn" data-account-action="password">修改密码</button></div></div>`;
 }
 function adminSystem() {
-  return title('系统配置','查看后端、微信通知与视频生成服务接入状态。')+`<div class="panel"><div class="panel-heading"><h2>微信通知 · Server酱</h2></div><div class="detail-body"><div id="notification-state">正在读取通知状态…</div><p class="help">视频项目状态变化后异步通知。仅编辑名称、内容或进度不会重复推送。密钥由服务器保存。</p></div></div><div class="panel"><div class="panel-heading"><h2>后端与 ComfyUI 接入</h2><span class="badge">本地管理端</span></div><div class="detail-body"><div id="integration-state">正在读取连接状态…</div><p class="help">账号、权限和任务草稿已保存到 SQLite。ComfyUI 的真实执行仍需导入工作流与节点映射。</p><div class="inline-buttons"><a class="btn" href="/api/docs" target="_blank" rel="noopener">API 接口文档</a></div></div></div><div class="notice">服务地址等配置由服务器环境变量管理。当前页面仅展示接入状态，不会启动视频生成。</div>`;
+  return title('系统配置','查看后端、Server酱通知与视频生成服务接入状态。')+`<div class="panel"><div class="panel-heading"><h2>Server酱 · 微信 / 手机通知</h2></div><div class="detail-body"><div id="notification-state">正在读取通知状态…</div><p class="help">视频项目状态变化后异步通知。仅编辑名称、内容或进度不会重复推送。密钥由服务器保存。</p></div></div><div class="panel"><div class="panel-heading"><h2>后端与 ComfyUI 接入</h2><span class="badge">本地管理端</span></div><div class="detail-body"><div id="integration-state">正在读取连接状态…</div><p class="help">账号、权限和任务草稿已保存到 SQLite。ComfyUI 的真实执行仍需导入工作流与节点映射。</p><div class="inline-buttons"><a class="btn" href="/api/docs" target="_blank" rel="noopener">API 接口文档</a></div></div></div><div class="notice">服务地址等配置由服务器环境变量管理。当前页面仅展示接入状态，不会启动视频生成。</div>`;
 }
 function adminPermissions() {
   return title('权限配置','默认只读；进入修改模式后，点击角色组权限块自动保存。',`<a class="btn" href="#users">配置成员个人权限</a>`)+RolePermissionMatrix.render(account.catalog);
@@ -214,7 +214,7 @@ render = function() {
     if(can('projects.read')||can('engineering.manage'))visibleNav.push(['engineerings','工程管理']);
     if(can('users.manage'))visibleNav.push(['users','用户管理'],['permissions','权限配置']);
     if(can('system.manage'))visibleNav.push(['system','系统配置'],['audit','操作审计']);
-    if(can('system.manage')&&account.user.role==='admin')visibleNav.splice(visibleNav.findIndex(([id])=>id==='audit'),0,['email','邮件通知'],['notification-groups','通知分组']);
+    if(can('system.manage')&&account.user.role==='admin')visibleNav.splice(visibleNav.findIndex(([id])=>id==='audit'),0,['email','邮件通知'],['notification-groups','通知管理']);
     visibleNav.push(['account','个人账号']);
     if((key==='engineerings'||key==='engineering')&&(can('projects.read')||can('engineering.manage')))$('#main').innerHTML=key==='engineering'?engineeringDetail(location.hash.split('/')[1]):engineeringIndex();
     else if(key==='users'&&can('users.manage')){$('#main').innerHTML=userManagement();loadUsers(seq);}
@@ -257,6 +257,15 @@ document.addEventListener('click',async e=>{
   if(b.dataset.editUser)return editUser(b.dataset.editUser);
   try {
     switch(b.dataset.accountAction){
+      case 'delivery-test': {
+        if(b.disabled||!confirm('向所有已启用的通知渠道发送一条测试消息？'))break;
+        b.disabled=true;
+        try{
+          const result=await api('/notifications/delivery-test',{method:'POST'});
+          toast(`已加入队列 ${result.queued} 条（含 Mock ${result.mock} 条）${result.unavailable?`，${result.unavailable} 条接收配置不可用`:''}。`);
+        }finally{b.disabled=false;}
+        break;
+      }
       case 'refresh-users':case 'refresh-tasks':render();break;
       case 'logout':await projectSyncChain;await api('/auth/logout',{method:'POST'});account.user=null;account.csrf='';clearPortfolioView();location.hash='login';render();break;
       case 'password':passwordDialog();break;

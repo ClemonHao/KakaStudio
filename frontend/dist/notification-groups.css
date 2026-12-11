@@ -31,3 +31,10 @@
 #notification-groups .ng-pagination>div{display:flex;gap:8px}
 @media(max-width:1000px){#notification-groups .ng-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:680px){#notification-groups .fields{grid-template-columns:minmax(0,1fr)}#notification-groups .ng-record-table{min-width:0;width:100%}#notification-groups .ng-filters{padding:0 16px 16px;align-items:stretch}#notification-groups .ng-filters label{flex:1;min-width:110px;flex-direction:column;align-items:stretch}#notification-groups .ng-filters small{margin:0;flex-basis:100%}#notification-groups .ng-send-actions>*{width:100%}#notification-groups .ng-pagination{padding:16px}}
+
+#notification-groups .ng-people-table { min-width: 1000px; }
+#notification-groups .ng-people-table td { vertical-align: top; }
+#notification-groups .ng-people-table input:not([type="checkbox"]) {
+  width: 100%; min-width: 128px; padding: 8px; border: 1px solid var(--line); border-radius: 5px;
+}
+#notification-groups .ng-people-table .ng-check { margin-bottom: 4px; }
