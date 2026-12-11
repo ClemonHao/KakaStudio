@@ -1,6 +1,6 @@
 # Kaka Studio · 卡卡工坊
 
-快速前台启动（不启动 GPU 管理）：在仓库根目录执行 `bash start.sh --install`，之后使用 `bash start.sh`。默认端口 4173 同时提供前端页面和业务 API，Ctrl+C 停止；`bash start.sh --check` 仅检查环境、资源和端口。服务器无需 Node。
+快速前台启动（不启动 GPU 管理）：在仓库根目录执行 `bash start.sh --install`，之后使用 `bash start.sh`。默认启动 4173 创作端（前端页面和业务 API）与 127.0.0.1:4174 账号管理后台，Ctrl+C 同时停止；`bash start.sh --check` 仅检查环境、资源和端口。服务器无需 Node。
 
 主仓库：`git@github.com:ClemonHao/KakaStudio.git`
 
