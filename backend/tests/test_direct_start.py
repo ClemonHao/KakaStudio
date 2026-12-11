@@ -19,10 +19,57 @@ class DirectStartTest(unittest.TestCase):
     def test_help_and_invalid_options_do_not_start_services(self):
         result = subprocess.run(['sh', str(ROOT/'start.sh'), '--help'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)
-        for args in (['--port', '0'], ['--port', 'abc'], ['--install', '--check'], ['--gpu'], ['--admin-port', 'abc'], ['--port', '4174']):
+        for args in (['--port', '0'], ['--port', 'abc'], ['--install', '--check'], ['--gpu'], ['--admin-port', 'abc'], ['--port', '4174'],
+                     ['--services'], ['--services', ''], ['--services', '4176'], ['--services', '4173,4173'],
+                     ['--services', ',4173'], ['--services', '4173,'], ['--services', '4173,,4175'],
+                     ['--services', '4173,4175', '--port', '4175']):
             with self.subTest(args=args):
                 result = subprocess.run(['sh', str(ROOT/'start.sh'), *args], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 2)
+
+    def test_all_service_combinations_only_spawn_selected_surfaces(self):
+        import importlib.util
+        import itertools
+        from unittest.mock import MagicMock, patch
+        spec = importlib.util.spec_from_file_location('selected_runner', ROOT/'backend/scripts/run-surfaces.py')
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        for size in (1, 2, 3):
+            for selection in itertools.combinations(('4173', '4174', '4175'), size):
+                with self.subTest(selection=selection):
+                    children = [MagicMock() for _ in selection]
+                    children[0].poll.return_value = 1
+                    for child in children[1:]:
+                        child.poll.return_value = None
+                    args = ['run-surfaces.py', '--services', ','.join(selection)]
+                    with patch.object(runner, 'check_ports') as ports, patch.object(runner, 'check_gpu_assets') as gpu_check, patch.object(runner.subprocess, 'Popen', side_effect=children) as spawn, patch.object(runner.sys, 'argv', args):
+                        self.assertEqual(runner.main(), 1)  # Simulated process exit exercises cleanup.
+                    self.assertEqual([port for _, port in ports.call_args.args[0]], [int(port) for port in selection])
+                    self.assertEqual([call.kwargs['env']['KAKA_SURFACE'] for call in spawn.call_args_list], [runner.SURFACES[item] for item in selection])
+                    self.assertEqual(gpu_check.call_count, int('4175' in selection))
+                    for child in children[1:]:
+                        child.terminate.assert_called_once()
+                    for call in spawn.call_args_list:
+                        if call.kwargs['env']['KAKA_SURFACE'] == 'gpu':
+                            self.assertIn('--ws-ping-interval', call.args[0])
+                            self.assertIn('KAKA_GPU_STATE_DIR', call.kwargs['env'])
+                            self.assertIn('gpu-manager', call.kwargs['env']['PYTHONPATH'])
+
+    def test_environment_selection_and_check_only_validate_enabled_ports(self):
+        import importlib.util
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location('check_runner', ROOT/'backend/scripts/run-surfaces.py')
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        with patch.dict(os.environ, {'KAKA_SERVICES':'4174'}), patch.object(runner, 'check_ports') as ports, patch.object(runner, 'check_gpu_assets') as gpu_check, patch.object(runner.subprocess, 'Popen') as spawn:
+            with patch.object(runner.sys, 'argv', ['run-surfaces.py', '--check', '--port', '4174']):
+                self.assertEqual(runner.main(), 0)  # Disabled creative port may match admin.
+                ports.assert_called_with([('127.0.0.1', 4174)])
+            with patch.object(runner.sys, 'argv', ['run-surfaces.py', '--services', '4173', '--check']):
+                self.assertEqual(runner.main(), 0)  # CLI overrides environment.
+                ports.assert_called_with([('0.0.0.0', 4173)])
+            spawn.assert_not_called()
+            gpu_check.assert_not_called()
 
     def test_foreground_serves_frontend_and_business_api_without_gpu(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -102,6 +149,37 @@ class DirectStartTest(unittest.TestCase):
                 for target_port in (port, admin_port):
                     with self.assertRaises(URLError):
                         urlopen(f'http://127.0.0.1:{target_port}/api/health', timeout=1)
+
+            # An occupied, disabled admin port must not prevent a creative-only start.
+            with socket.create_server(('127.0.0.1', admin_port)), (root/'single-output.log').open('w+') as log:
+                single_args = [*args, '--services', '4173']
+                check = subprocess.run([*single_args, '--check'], env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+                process = subprocess.Popen(single_args, env=env, stdout=log, stderr=log)
+                try:
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline:
+                        if process.poll() is not None:
+                            log.seek(0)
+                            self.fail(log.read())
+                        try:
+                            with urlopen(f'http://127.0.0.1:{port}/api/health', timeout=1) as response:
+                                self.assertEqual(response.status, 200)
+                            break
+                        except (URLError, TimeoutError):
+                            time.sleep(.1)
+                    else:
+                        self.fail('Creative-only startup timed out')
+                    self.assertFalse((root/'unexpected-gpu-state').exists())
+                finally:
+                    if process.poll() is None:
+                        process.send_signal(signal.SIGINT)
+                        try:
+                            process.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+                self.assertEqual(process.returncode, 0)
 
     def test_unexpected_exit_stops_the_other_surface(self):
         import importlib.util

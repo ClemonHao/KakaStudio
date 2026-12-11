@@ -2,6 +2,24 @@
 
 快速前台启动（不启动 GPU 管理）：在仓库根目录执行 `bash start.sh --install`，之后使用 `bash start.sh`。默认启动 4173 创作端（前端页面和业务 API）与 127.0.0.1:4174 账号管理后台，Ctrl+C 同时停止；`bash start.sh --check` 仅检查环境、资源和端口。服务器无需 Node。
 
+通过 `--services` 选择任意非空启动组合，未选择的服务不会启动或占用端口：
+
+```bash
+bash start.sh --services 4173                # 仅创作端和业务 API
+bash start.sh --services 4174                # 仅账号管理后台
+bash start.sh --services 4175                # 仅 GPU 控制台和中心服务
+bash start.sh --services 4173,4174           # 默认组合，不启动 GPU 管理
+bash start.sh --services 4173,4175           # 创作端 + GPU 管理
+bash start.sh --services 4173,4174,4175      # 全部启动
+bash start.sh --services 4173,4174,4175 --check  # 仅检查，不启动
+```
+
+也可设置环境变量 `KAKA_SERVICES=4173,4174`，命令行参数优先。`--install` 可与 `--services` 一起使用，安装后启动指定服务；`--install` 与 `--check` 不能同时使用。
+
+4173 默认监听 `0.0.0.0`，4174 和 4175 默认监听 `127.0.0.1`。需要内网其他设备访问时，可显式设置 `--admin-host 0.0.0.0`、`--gpu-host 0.0.0.0`（或环境变量 `KAKA_ADMIN_HOST`、`KAKA_GPU_HOST`）。GPU Agent 需要通过可达的中心地址连接；选中 4175 会启动控制台、中心调度及已有的发现机制，不会安装或启动本机 Agent、ComfyUI 进程或独立 Worker。
+
+`--services` 中的数字代表服务类型；创作端和账号后台仍可分别通过 `--port`、`--admin-port` 修改实际端口。4175 保持固定以匹配现有内网发现机制。启动前只检查所选服务的监听端口；任一所选服务启动失败会停止本次已启动的其他服务，Ctrl+C 也会统一停止本次启动的服务。
+
 主仓库：`git@github.com:ClemonHao/KakaStudio.git`
 
 项目分为三个部分：

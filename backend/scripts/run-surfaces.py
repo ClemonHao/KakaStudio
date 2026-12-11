@@ -1,4 +1,4 @@
-"""Supervise the two business surfaces; never start GPU services."""
+"""Supervise selected Kaka Studio surfaces; GPU management is explicitly opt-in."""
 import argparse
 from contextlib import ExitStack
 import http.client
@@ -11,6 +11,33 @@ import sys
 import time
 
 BACKEND = Path(__file__).resolve().parents[1]
+SURFACES = {'4173':'user', '4174':'admin', '4175':'gpu'}
+
+
+def service_selection(value):
+    selected = value.split(',')
+    if not selected or any(item not in SURFACES for item in selected) or len(set(selected)) != len(selected):
+        raise argparse.ArgumentTypeError('Choose a non-empty, non-repeating combination of 4173,4174,4175')
+    return tuple(surface for key, surface in SURFACES.items() if key in selected)
+
+
+def surface_environment(surface):
+    env = {**os.environ, 'KAKA_SURFACE':surface}
+    if surface == 'gpu':
+        module = env.setdefault('KAKA_GPU_MODULE_ROOT', str(BACKEND/'gpu-manager'))
+        env.setdefault('KAKA_GPU_CONFIG', str(BACKEND/'config/local.yaml'))
+        env.setdefault('KAKA_GPU_STATE_DIR', str(BACKEND/'.runtime/hub'))
+        env['PYTHONPATH'] = os.pathsep.join([module, str(BACKEND), *([env['PYTHONPATH']] if env.get('PYTHONPATH') else [])])
+    return env
+
+
+def check_gpu_assets():
+    env = surface_environment('gpu')
+    root = Path(env['KAKA_GPU_MODULE_ROOT'])
+    for path in (root/'web/gpu.html', root/'web/gpu.js', root/'web/gpu.css', root/'app/agents/hub.py',
+                 root/'gpu_console/config_api.py', Path(env['KAKA_GPU_CONFIG'])):
+        if not path.is_file():
+            raise ValueError(f'Missing GPU asset/configuration: {path}')
 
 
 def port_number(value):
@@ -24,7 +51,7 @@ def port_number(value):
 
 
 def check_ports(addresses):
-    # Hold both reservations until validation completes. Never kill an existing listener.
+    # Hold selected reservations until validation completes. Never kill an existing listener.
     with ExitStack() as stack:
         for host, port in addresses:
             family = socket.AF_INET6 if ':' in host else socket.AF_INET
@@ -67,18 +94,23 @@ def main():
     parser.add_argument('--port', type=port_number, default=4173)
     parser.add_argument('--admin-host', default='127.0.0.1')
     parser.add_argument('--admin-port', type=port_number, default=4174)
+    parser.add_argument('--gpu-host', default='127.0.0.1')
+    parser.add_argument('--services', type=service_selection, default=os.getenv('KAKA_SERVICES', '4173,4174'))
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
-    if args.port == args.admin_port:
-        parser.error('Creative and administration ports must be different')
-    addresses = [(args.host, args.port), (args.admin_host, args.admin_port)]
+    configured = {'user':(args.host, args.port), 'admin':(args.admin_host, args.admin_port), 'gpu':(args.gpu_host, 4175)}
+    addresses = [configured[surface] for surface in args.services]
+    if len({port for _, port in addresses}) != len(addresses):
+        parser.error('Selected services must use different ports')
     try:
+        if 'gpu' in args.services:
+            check_gpu_assets()
         check_ports(addresses)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
     if args.check:
-        print('PASS: both business ports are available; no services started.')
+        print(f'PASS: selected ports are available ({", ".join(f"{host}:{port}" for host, port in addresses)}); no services started.')
         return 0
 
     stopping = False
@@ -90,29 +122,30 @@ def main():
     previous = {sig:signal.signal(sig, request_stop) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     children = []
     try:
-        for surface, (host, port) in zip(('user', 'admin'), addresses):
+        for surface, (host, port) in zip(args.services, addresses):
             if stopping:
                 return 0
-            env = {**os.environ, 'KAKA_SURFACE':surface}
+            env = surface_environment(surface)
+            websocket = ['--ws-max-size', '262144', '--ws-ping-interval', '30', '--ws-ping-timeout', '30'] if surface == 'gpu' else []
             children.append(subprocess.Popen(
                 [sys.executable, '-m', 'uvicorn', 'backend.main:app', '--host', host,
-                 '--port', str(port), '--workers', '1', '--no-access-log'],
+                 '--port', str(port), '--workers', '1', '--no-access-log', *websocket],
                 cwd=BACKEND, env=env, start_new_session=True))
             print(f'Starting {surface}: {host}:{port}', flush=True)
         deadline = time.monotonic() + 30
         ready = False
         while not stopping:
-            for surface, child in zip(('user', 'admin'), children):
+            for surface, child in zip(args.services, children):
                 code = child.poll()
                 if code is not None:
-                    print(f'{surface} exited ({code}); stopping both services.', file=sys.stderr)
+                    print(f'{surface} exited ({code}); stopping selected services.', file=sys.stderr)
                     return 1
             if not ready:
                 if all(healthy(host, port) for host, port in addresses):
                     ready = True
-                    print('READY: creative workspace and account administration. GPU services are not started.', flush=True)
+                    print(f'READY: {", ".join(args.services)}. ' + ('GPU console and hub enabled; no local Agent started.' if 'gpu' in args.services else 'GPU services are not started.'), flush=True)
                 elif time.monotonic() >= deadline:
-                    print('Startup timed out; stopping both services.', file=sys.stderr)
+                    print('Startup timed out; stopping selected services.', file=sys.stderr)
                     return 1
             time.sleep(.1 if ready else .25)
         return 0
