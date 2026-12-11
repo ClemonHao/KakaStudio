@@ -112,8 +112,8 @@ async function realTasks(sequence) {
   try {
     const r=await api('/generation/jobs?engineering_id='+encodeURIComponent(activeEngineeringId));if(sequence!==viewSequence||!$('#main'))return;
     const labels={awaiting_configuration:'等待接入',cancelled:'已取消'};
-    $('#main').innerHTML=title('生成任务','服务器保存的真实任务草稿；ComfyUI 工作流尚待接入。')+`<div class="notice">提交参数会创建持久化任务草稿，当前不会消耗算力或生成视频。接入工作流模板、节点映射和 Worker 后即可启用执行。</div><div class="panel"><div class="panel-heading"><h2>${can('generation.manage')?'全部任务':'我的任务'}</h2><button class="text-button" data-account-action="refresh-tasks">刷新</button></div><div class="table-wrap"><table><thead><tr><th>项目 / 任务</th><th>类型</th><th>工作流</th><th>候选数</th><th>状态</th><th>操作</th></tr></thead><tbody>${r.items.map(j=>`<tr><td>${esc(projectById(j.project_id)?.name||j.project_id)}<div class="meta">${j.id.slice(0,8)} · ${esc(new Date(j.created_at).toLocaleString('zh-CN'))}</div></td><td>${j.kind==='full'?'完整视频':j.parent_job_id?'返工抽卡':'抽卡生成'}</td><td>${esc(j.workflow_id)}<div class="meta">Seed ${j.parameters.seed}</div></td><td>${j.candidate_count}</td><td><span class="badge orange">${labels[j.status]||esc(j.status)}</span></td><td><button class="table-link" data-job-detail="${j.id}">查看</button>${j.status==='awaiting_configuration'&&can('generation.submit')?` <button class="table-link" data-job-cancel="${j.id}">取消</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">尚未创建生成任务草稿</td></tr>'}</tbody></table></div></div>`;
-  } catch(e){if(sequence===viewSequence)$('#main').innerHTML=title('生成任务','')+`<div class="notice">${esc(e.message)}</div>`;}
+    $('#main').innerHTML=title('任务队列','服务器保存的真实任务草稿；ComfyUI 工作流尚待接入。')+`<div class="notice">提交参数会创建持久化任务草稿，当前不会消耗算力或生成视频。接入工作流模板、节点映射和 Worker 后即可启用执行。</div><div class="panel"><div class="panel-heading"><h2>${can('generation.manage')?'全部任务':'我的任务'}</h2><button class="text-button" data-account-action="refresh-tasks">刷新</button></div><div class="table-wrap"><table><thead><tr><th>项目 / 任务</th><th>类型</th><th>工作流</th><th>候选数</th><th>状态</th><th>操作</th></tr></thead><tbody>${r.items.map(j=>`<tr><td>${esc(projectById(j.project_id)?.name||j.project_id)}<div class="meta">${j.id.slice(0,8)} · ${esc(new Date(j.created_at).toLocaleString('zh-CN'))}</div></td><td>${j.kind==='full'?'完整视频':j.parent_job_id?'返工抽卡':'抽卡生成'}</td><td>${esc(j.workflow_id)}<div class="meta">Seed ${j.parameters.seed}</div></td><td>${j.candidate_count}</td><td><span class="badge orange">${labels[j.status]||esc(j.status)}</span></td><td><button class="table-link" data-job-detail="${j.id}">查看</button>${j.status==='awaiting_configuration'&&can('generation.submit')?` <button class="table-link" data-job-cancel="${j.id}">取消</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">尚未创建生成任务草稿</td></tr>'}</tbody></table></div></div>`;
+  } catch(e){if(sequence===viewSequence)$('#main').innerHTML=title('任务队列','')+`<div class="notice">${esc(e.message)}</div>`;}
 }
 function passwordDialog() {
   openModal('修改个人密码',`<form id="password-form"><div class="modal-body"><div class="fields"><label class="field full">原密码<input name="current_password" type="password" required autocomplete="current-password"></label><label class="field full">新密码<input name="new_password" type="password" minlength="10" maxlength="128" required autocomplete="new-password"></label><label class="field full">确认新密码<input name="confirm" type="password" minlength="10" maxlength="128" required autocomplete="new-password"></label></div><p class="help">修改成功后会退出此账号的全部会话。</p><p class="form-error" role="alert" hidden></p></div><div class="modal-footer"><button class="btn" type="button" data-action="close">取消</button><button class="btn primary">更新密码</button></div></form>`);
@@ -121,15 +121,15 @@ function passwordDialog() {
 }
 function restrictLocalControls() {
   const restrictions=[['[data-action="new"]','projects.write'],['[data-action="upload"]','assets.write'],['[data-action="submit-story"]','projects.write'],['[data-action="export"]','outputs.download'],['[data-candidate]','reviews.write'],['[data-save-candidate]','projects.write']];
-  if(currentEngineering()?.status==='archived')document.querySelectorAll('#main form input,#main form textarea,#main form select,#main form button:not([data-creation-mode]),#main [data-action="new"],#main [data-action="upload"]').forEach(el=>{el.disabled=true;el.title='工程已归档'});
+  if(currentEngineering()?.status==='archived')document.querySelectorAll('#main form input,#main form textarea,#main form select,#main form button:not([data-creation-mode]):not([data-toggle-shot]):not([data-mode-help]),#main [data-action="new"],#main [data-action="upload"]').forEach(el=>{el.disabled=true;el.title='工程已归档'});
   for(const [selector,permission] of restrictions) document.querySelectorAll(selector).forEach(el=>{if(!can(permission)){el.disabled=true;el.title='当前账号没有此权限';}});
   for(const [selector,permission] of [['#requirements-form','projects.write'],['#storyboard-form','projects.write'],['#review-form','reviews.write'],['#generation-form','generation.submit']]) {
-    const form=$(selector);if(form&&!can(permission)){form.querySelectorAll('input,textarea,select,button:not([data-creation-mode]):not([data-save-candidate])').forEach(el=>el.disabled=true);const info=document.createElement('p');info.className='help';info.textContent='当前账号为只读，无此操作权限。';form.append(info);}
+    const form=$(selector);if(form&&!can(permission)){form.querySelectorAll('input,textarea,select,button:not([data-creation-mode]):not([data-toggle-shot]):not([data-mode-help]):not([data-save-candidate])').forEach(el=>el.disabled=true);const info=document.createElement('p');info.className='help';info.textContent='当前账号为只读，无此操作权限。';form.append(info);}
   }
   const candidateForm=$('#candidate-form');
   if(candidateForm){
     if(!can('generation.submit'))candidateForm.querySelector('[type="submit"]').disabled=true;
-    if(!can('projects.write')&&!can('generation.submit'))candidateForm.querySelectorAll('input,textarea,select,button:not([data-creation-mode])').forEach(el=>el.disabled=true);
+    if(!can('projects.write')&&!can('generation.submit'))candidateForm.querySelectorAll('input,textarea,select,button:not([data-creation-mode]):not([data-toggle-shot]):not([data-mode-help])').forEach(el=>el.disabled=true);
   }
 }
 bindForms = function() {
@@ -164,6 +164,15 @@ bindForms = function() {
   };
   const form=$('#generation-form');
   if(form) {
+    const randomButton=form.querySelector('[data-randomize-seed]');
+    if(randomButton)randomButton.onclick=()=>{
+      if(randomButton.disabled||!can('generation.submit')||currentEngineering()?.status==='archived')return;
+      const input=form.elements.namedItem('seed');if(input.disabled)return;
+      const bytes=new Uint32Array(1);crypto.getRandomValues(bytes);
+      input.value=String(bytes[0]===Number(input.value)?(bytes[0]+1)>>>0:bytes[0]);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+    };
     const executor=form.querySelector('[name=executor]');if(executor){executor.value=account.user.display_name;executor.readOnly=true;}
     const help=form.querySelector('.help');if(help)help.textContent='任务草稿保存到本地后端，真实执行需接入 ComfyUI 工作流。';
     form.querySelector('button[type=submit],button.primary').textContent='保存到后端任务草稿';
@@ -220,7 +229,7 @@ render = function() {
   } else {
     if((key==='engineerings'||key==='engineering')&&can('projects.read'))$('#main').innerHTML=key==='engineering'?engineeringDetail(location.hash.split('/')[1]):engineeringIndex();
     else if(key==='settings'||key==='account')$('#main').innerHTML=accountSettings();
-    else if(key==='tasks'){$('#main').innerHTML=title('生成任务','正在读取…');if(can('generation.read'))realTasks(seq);else $('#main').innerHTML=title('没有访问权限','当前账号不能查看生成任务。');}
+    else if(key==='tasks'){$('#main').innerHTML=title('任务队列','正在读取…');if(can('generation.read'))realTasks(seq);else $('#main').innerHTML=title('没有访问权限','当前账号不能查看任务队列。');}
     else if(['users','permissions','system','audit','email','notification-groups'].includes(key))$('#main').innerHTML=title('此入口为创作工作台','管理功能请使用独立的管理端口访问。');
     else {
       const needed=key==='assets'?'assets.read':key==='reviews'?'reviews.write':key==='deliveries'?'outputs.download':'projects.read';
@@ -255,7 +264,7 @@ document.addEventListener('click',async e=>{
       case 'audit':{const r=await api('/audit');openModal('最近 100 条操作审计',`<div class="modal-body"><div class="history">${r.items.map(a=>`<article><h4>${esc(a.action)}</h4><p>${esc(a.actor_name||'申请人')} · ${esc(new Date(a.created_at).toLocaleString('zh-CN'))}</p><small>对象：${esc(a.target||'—')}</small></article>`).join('')}</div></div>`);break;}
     }
     if(b.dataset.jobCancel){await api('/generation/jobs/'+b.dataset.jobCancel+'/cancel',{method:'POST'});toast('任务草稿已取消');render();}
-    if(b.dataset.jobDetail){const j=await api('/generation/jobs/'+b.dataset.jobDetail);openModal('任务参数与接入状态',`<div class="modal-body"><div class="notice">${esc(j.message)}</div><p>候选数量：${j.candidate_count} · 工作流：${esc(j.workflow_id)}</p><pre class="json-preview">${esc(JSON.stringify(j.parameters,null,2))}</pre></div>`);}
+    if(b.dataset.jobDetail){const j=await api('/generation/jobs/'+encodeURIComponent(b.dataset.jobDetail));openModal('任务参数与复现信息',JobDetails.render(j));$('#modal [data-export-job]').onclick=()=>download(JSON.stringify(JobDetails.snapshot(j),null,2),'kaka-task-'+String(j.id).replace(/[^a-zA-Z0-9_-]/g,'_')+'.json');}
   }catch(err){toast(err.message);}
 });
 // One account entry in the header, shared by both application surfaces.

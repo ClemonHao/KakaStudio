@@ -3,12 +3,12 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../dist/director-embed.js'),'utf8');
-function setup(){
+function setup(shotKey){
  const listeners=new Map(),sent=[],downloads=[];
  const buttons=['export-json','capture-png'].map(action=>({dataset:{directorCommand:action},disabled:true}));
  const frame={contentWindow:{postMessage:m=>sent.push(m)},remove(){this.removed=true;}};
  const status={textContent:''},select={},fullscreen={},preview={hidden:true},img={};
- const root={dataset:{shot:'0'},querySelector:s=>({'iframe':frame,'[data-director-status]':status,'[data-director-shot]':select,'[data-director-fullscreen]':fullscreen,'[data-director-preview]':preview,'[data-director-preview] img':img}[s]),querySelectorAll:()=>buttons};
+ const root={dataset:{shot:'0',...(shotKey?{shotKey}:{})},querySelector:s=>({'iframe':frame,'[data-director-status]':status,'[data-director-shot]':select,'[data-director-fullscreen]':fullscreen,'[data-director-preview]':preview,'[data-director-preview] img':img}[s]),querySelectorAll:()=>buttons};
  const ctx={window:{addEventListener:(t,f)=>listeners.set(t,f),removeEventListener:t=>listeners.delete(t)},document:{getElementById:()=>root,createElement:()=>({click(){downloads.push(this);}})},location:{origin:'http://local.test',hash:'#project/p/3D/0'},crypto:require('node:crypto').webcrypto,Blob,ArrayBuffer,Uint8Array,URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},setTimeout:()=>1,clearTimeout(){}};
  vm.runInNewContext(source,ctx);ctx.window.DirectorEmbed.mount({ownerId:'u1',projectId:'p'});
  const session=new URL(frame.src,'http://local.test').searchParams.get('session');
@@ -24,4 +24,10 @@ test('exports require matching requests and kinds; destruction cancels late mess
  s.receive({type:'artifact',kind:'json',requestId:'unknown',document:{}});assert.equal(s.downloads.length,0);
  s.receive({type:'artifact',kind:'json',requestId:request.requestId,document:{version:1,entities:[]}});assert.equal(s.downloads.length,1);assert.match(s.downloads[0].download,/p-shot-1-\d+\.json$/);
  s.api.destroy();assert.equal(s.frame.removed,true);assert.equal(s.listeners.size,0);s.receive({type:'ready'});assert.equal(s.downloads.length,1);
+});
+
+
+test('director scopes drafts to stable shot identity after renumbering',()=>{
+ const s=setup('shot-stable-identity');s.receive({type:'ready'});
+ assert.deepEqual(JSON.parse(s.sent[0].scope),['u1','p','shot-stable-identity']);s.api.destroy();
 });

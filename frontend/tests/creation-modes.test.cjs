@@ -46,7 +46,7 @@ test('each editor exposes only its own built-in presets and hides advanced contr
   for(const p of expected)assert.ok(html.includes(p.name));
   for(const scene of editor.scenes)assert.ok(html.includes(scene));
   assert.ok(html.includes('保留台词'));
-  assert.doesNotMatch(html,/ disabled/);
+  assert.doesNotMatch(html,/<(?:input|select|textarea)[^>]* disabled/);
  }
  assert.ok(!story.includes('抽卡 · 喜剧表情'));assert.ok(!candidate.includes('电影感 · 场景叙事'));
 });
@@ -79,4 +79,28 @@ test('custom presets apply across editors, clear empty advanced values and prese
  assert.equal(config.environment,'旧环境');
  const fromStoryboard={values:editor.presetSnapshot({camera:'平稳推进'})};
  assert.equal(editor.applyPreset(config,fromStoryboard,true).seed,'12');
+});
+
+
+test('shot operations preserve advanced metadata and stable identities without mutating the source',()=>{
+ const originals=[{title:'开场',seconds:8,content:'动作',dialogue:'原台词',future:{values:[1]}},{title:'结尾',seconds:7}];
+ const copied=editor.editShots(originals,'copy',0);
+ assert.equal(copied.length,3);assert.equal(copied[1].title,'开场（副本）');assert.equal(copied[1].dialogue,'原台词');
+ assert.equal(copied[0].studioShotId,'0');assert.equal(copied[2].studioShotId,'1');assert.notEqual(copied[1].studioShotId,'0');
+ copied[1].future.values.push(2);assert.deepEqual(originals[0].future.values,[1]);assert.equal(originals.length,2);
+ const deleted=editor.editShots(copied,'delete',0);assert.equal(deleted[1].studioShotId,'1');
+ const added=editor.editShots(deleted,'add');assert.equal(added.length,3);assert.equal(added[2].seconds,5);assert.equal(added[2].content,'');
+ assert.equal(new Set(added.map(s=>s.studioShotId)).size,3);
+ assert.throws(()=>editor.editShots([originals[0]],'delete',0),/至少保留/);
+ assert.throws(()=>editor.editShots(originals,'copy',99),/不存在/);
+});
+
+test('candidate selection follows the original shot and clears when that shot is deleted',()=>{
+ const original=[{title:'一'},{title:'二'},{title:'三'}];
+ const config={shot:'2',content:'原提示词',seed:'0'};
+ const copied=editor.editShots(original,'copy',0);
+ assert.deepEqual(editor.remapCandidateShot(config,original,copied),{...config,shot:'3'});
+ const removed=editor.editShots(original,'delete',2);
+ assert.equal(editor.remapCandidateShot(config,original,removed).shot,'');
+ assert.equal(config.shot,'2');assert.equal(editor.remapCandidateShot({...config,shot:''},original,copied).shot,'');
 });
