@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def release_assets(root):
     dist = root / 'frontend/dist'
     files = ['index.html', 'admin.html', 'app.js', 'accounts.js', 'director-embed.js',
-             'creation-modes.js', 'creation-modes.css', 'director/index.html', 'director/LICENSE',
+             'creation-modes.js', 'creation-modes.css', 'select-controls.css', 'director/index.html', 'director/LICENSE',
              'director/builtin-assets/catalog.json', 'director/builtin-assets/humanoid-generic.glb',
              'director/builtin-assets/actions.glb']
     for name in files:

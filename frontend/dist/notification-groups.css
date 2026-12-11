@@ -1,7 +1,7 @@
 #notification-groups{min-width:0}#notification-groups [hidden]{display:none!important}
 #notification-groups .ng-grid{display:grid;grid-template-columns:minmax(240px,.8fr) minmax(0,1.3fr);gap:20px;align-items:start}
 #notification-groups .field,#notification-groups .ng-check,#notification-groups .ng-filters label{font-size:14px;color:var(--ink)}
-#notification-groups input,#notification-groups textarea,#notification-groups select{font-size:16px;min-width:0}
+#notification-groups input,#notification-groups textarea{font-size:16px;min-width:0}
 #notification-groups .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 #notification-groups .help,#notification-groups .meta{font-size:13px;line-height:1.65;overflow-wrap:anywhere}
 #notification-groups .page-heading p,#notification-groups .notice{font-size:14px;line-height:1.75}

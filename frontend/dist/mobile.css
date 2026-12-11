@@ -13,7 +13,6 @@
 #sidebar .brand-mascot{width:34px;height:38px;flex:none}
 #sidebar .brand>span{display:none;min-width:0;white-space:nowrap;padding-bottom:17px}
 #sidebar .brand .brand-wordmark{font-size:11px}
-#sidebar .nav-label{display:none;margin:18px 0 7px;padding:0 10px;font-size:12px;white-space:nowrap}
 #sidebar #nav{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin-top:20px;scrollbar-width:none}
 #sidebar #nav a{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 0;margin:4px 0;min-height:44px;min-width:0;border-radius:10px;font-size:14px;white-space:nowrap}
 #sidebar #nav svg{width:22px;height:22px;flex:none}
@@ -26,8 +25,7 @@
 #sidebar.is-expanded #menu{margin-left:0;margin-right:0}
 #sidebar.is-expanded .brand{justify-content:flex-start}
 #sidebar.is-expanded .brand>span{display:block}
-#sidebar.is-expanded .nav-label{display:block}
-#sidebar.is-expanded #nav{margin-top:0}
+#sidebar.is-expanded #nav{margin-top:20px}
 #sidebar.is-expanded #nav a{justify-content:flex-start;padding:10px;gap:9px}
 #sidebar.is-expanded #nav .sidebar-link-label{display:block;white-space:normal;line-height:1.5}
 #sidebar.is-expanded #nav .count{display:block;margin-left:auto}
@@ -74,11 +72,10 @@
   .mobile-filter-fields[hidden]{display:none}
   .engineering-list-toolbar label{display:grid;gap:6px;font-size:14px;min-width:0;white-space:normal}
   .engineering-list-toolbar label:last-of-type{grid-column:1/-1}
-  .engineering-list-toolbar select{font-size:16px;min-width:0;width:100%;min-height:46px;padding:9px 25px 9px 10px}
+  .engineering-list-toolbar select{min-width:0;width:100%}
   .engineering-list-toolbar .text-button{grid-column:1/-1;justify-self:end;min-height:36px;padding:0 4px}
   .toolbar{display:flex;flex-direction:column;padding:0 16px 18px;gap:12px}
-  select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 7 5 5 5-5' fill='none' stroke='%23576d83' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:18px;padding-right:34px!important}
-  .search,select{font-size:16px;min-height:46px;max-width:100%}
+  .search{font-size:16px;min-height:46px;max-width:100%}
   .search{width:100%;min-width:0}
   .filters{flex-wrap:wrap;gap:8px}
   .filters select{flex:1;min-width:0}
@@ -113,7 +110,7 @@
   .fields{grid-template-columns:minmax(0,1fr);gap:18px}
   .field.full{grid-column:auto}
   .field,.shot label{font-size:14px;min-width:0;color:#4e667c}
-  .field input,.field select,.field textarea{width:100%;min-width:0;font-size:16px;border-radius:9px;padding:12px;min-height:48px}
+  .field input,.field textarea{width:100%;min-width:0;font-size:16px;border-radius:9px;padding:12px;min-height:48px}
   .field textarea{min-height:120px;line-height:1.7}
   .permission-choice{padding:14px;min-height:56px;font-size:14px;align-items:flex-start}
   .permission-choice input{width:20px;height:20px;margin-top:2px}

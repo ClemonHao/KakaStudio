@@ -191,7 +191,6 @@ render = function() {
   const key=(location.hash.slice(1).split('/')[0]||'engineerings');
   if(key==='project'){const p=projectById(location.hash.split('/')[1]);if(p)setEngineering(p.engineering_id);}
   document.body.classList.toggle('admin-surface',ADMIN_SURFACE);
-  $('.nav-label').textContent=ADMIN_SURFACE?'经营管理平台':'创作工作台';
   if(!account.user){
     clearPortfolioView();
     $('#nav').innerHTML=ADMIN_SURFACE?'<a href="#login">管理员登录</a>':'<a href="#login">登录</a><a href="#apply">申请新用户</a>';

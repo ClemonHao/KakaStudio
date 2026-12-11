@@ -1,0 +1,22 @@
+/* Shared select controls for the creative workspace and administration console. */
+select{
+ appearance:none;-webkit-appearance:none;
+ min-width:0;max-width:100%;min-height:40px;
+ padding:8px 36px 8px 12px;
+ border:1px solid var(--line);border-radius:5px;
+ background-color:#fff;color:#607789;box-shadow:none;
+ font:inherit;font-size:14px;line-height:1.5;
+ cursor:pointer;text-overflow:ellipsis;
+}
+select:not([multiple]):not([size]){
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m5 7 5 5 5-5' fill='none' stroke='%23576d83' stroke-width='1.5'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:right 10px center;background-size:18px;
+}
+select:enabled:hover{border-color:var(--accent-line)}
+select:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-color:var(--accent-muted)}
+select:disabled{background-color:#f5f7fa;color:var(--muted);cursor:default}
+select[multiple],select[size]{background-image:none;padding-right:12px}
+.field select{width:100%;min-width:0}
+@media(max-width:680px),(max-height:500px) and (max-width:1023px) and (pointer:coarse){
+ select{min-height:48px;padding:11px 36px 11px 12px;font-size:16px}
+}
